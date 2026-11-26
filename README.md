@@ -1044,3 +1044,15 @@ amaca uygunluk garantisi de yoktur. Lisansın tam metni [LICENSE](LICENSE) dosya
 
 Uygulamayla gelen Manrope ve Fraunces yazı tipleri kendi lisanslarıyla, SIL Open Font
 License 1.1 ile dağıtılır (`assets/fonts/*-OFL.txt`).
+
+## Geliştirme notu
+
+Envanter, yapay zekâ kodlama araçlarının yardımıyla geliştirildi. Kodun, testlerin, belgelerin ve
+paketleme betiklerinin büyük bölümü bu araçlarla yazıldı; tasarım kararları, inceleme ve cihaz
+testleri bana ait.
+
+## Development note
+
+Envanter was developed with the help of AI coding tools. Most of the code, tests, documentation,
+and packaging scripts were written with AI assistance; design decisions, review, and device
+testing are my own.
