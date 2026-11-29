@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/data/latest_10y.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../core/platform_info.dart';
 import '../core/strings.dart';
 import '../core/time_span.dart';
 import '../data/library.dart';
@@ -56,10 +58,15 @@ class DateNotifier {
     if (identical(store, _store)) return;
     _store?.removeListener(_changed);
     _store = store;
+    // Test ortamında gerçek masaüstü D-Bus bildirim sunucusuna bağlanılmasın.
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
     try {
       tzdata.initializeTimeZones();
       await _plugin.initialize(
-        settings: const InitializationSettings(android: AndroidInitializationSettings('ic_stat_envanter')),
+        settings: InitializationSettings(
+          android: const AndroidInitializationSettings('ic_stat_envanter'),
+          linux: isLinuxDesktop ? const LinuxInitializationSettings(defaultActionName: 'Open') : null,
+        ),
         onDidReceiveNotificationResponse: (r) => tapped(r.payload ?? ''),
       );
       _ready = true;
@@ -145,7 +152,8 @@ class DateNotifier {
   /// kalır, yalnızca bekleyen alarmlar yenilenir.
   Future<void> reschedule() async {
     final store = _store;
-    if (!_ready || store == null || store.loading) return;
+    // Linux eklentisi zamanlanmış alarm desteklemez; yalnızca anlık D-Bus bildirimleri kullanılır.
+    if (!_ready || store == null || store.loading || Platform.isLinux) return;
     final s = store.strings;
     final now = DateTime.now();
     // Açık envanterinkiler canlı; kapalı envanterlerinki kapanırken saklandı
@@ -218,6 +226,7 @@ class DateNotifier {
             s.autoBackupTitle,
             channelDescription: s.autoBackupFailed,
           ),
+          linux: const LinuxNotificationDetails(),
         ),
         payload: 'backup',
       );
@@ -242,6 +251,7 @@ class DateNotifier {
             channelDescription: s.pendingChannelHint,
             styleInformation: BigTextStyleInformation(body),
           ),
+          linux: const LinuxNotificationDetails(),
         ),
         payload: inventoryId == null ? changesPayload : '$changesPayload:$inventoryId',
       );

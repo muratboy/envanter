@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../core/app_paths.dart';
+import '../core/platform_info.dart';
 import '../core/strings.dart';
 import '../services/image_service.dart';
 import '../services/visual_index.dart';
@@ -143,7 +144,10 @@ class _VisualSearchPageState extends State<VisualSearchPage> {
             onCamera: () => _pick(ImageSource.camera),
             onGallery: () => _pick(ImageSource.gallery),
           ),
-        _Stage.picking => _Busy(label: s.visualSearchOpening, onCancel: _cancelPick),
+        _Stage.picking => _Busy(
+            label: hasCameraScanner ? s.visualSearchOpening : s.visualSearchPicking,
+            onCancel: _cancelPick,
+          ),
         _Stage.comparing => _Busy(label: s.visualSearchRunning),
         _Stage.done => ListView(
             padding: readableInsets(context, const EdgeInsets.fromLTRB(16, 8, 16, 32)),
@@ -174,11 +178,12 @@ class _VisualSearchPageState extends State<VisualSearchPage> {
                   runSpacing: 10,
                   alignment: WrapAlignment.center,
                   children: [
-                    OutlinedButton.icon(
-                      onPressed: () => _pick(ImageSource.camera),
-                      icon: const Icon(Icons.photo_camera_rounded),
-                      label: Text(s.searchAgain),
-                    ),
+                    if (hasCameraScanner)
+                      OutlinedButton.icon(
+                        onPressed: () => _pick(ImageSource.camera),
+                        icon: const Icon(Icons.photo_camera_rounded),
+                        label: Text(s.searchAgain),
+                      ),
                     OutlinedButton.icon(
                       onPressed: () => _pick(ImageSource.gallery),
                       icon: const Icon(Icons.photo_library_rounded),
@@ -220,17 +225,24 @@ class _Start extends StatelessWidget {
         ),
         if (!noImages) ...[
           const SizedBox(height: 26),
-          FilledButton.icon(
-            onPressed: onCamera,
-            icon: const Icon(Icons.photo_camera_rounded),
-            label: Text(s.visualSearchTake),
-          ),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: onGallery,
-            icon: const Icon(Icons.photo_library_rounded),
-            label: Text(s.visualSearchFromGallery),
-          ),
+          if (hasCameraScanner) ...[
+            FilledButton.icon(
+              onPressed: onCamera,
+              icon: const Icon(Icons.photo_camera_rounded),
+              label: Text(s.visualSearchTake),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
+              onPressed: onGallery,
+              icon: const Icon(Icons.photo_library_rounded),
+              label: Text(s.visualSearchFromGallery),
+            ),
+          ] else
+            FilledButton.icon(
+              onPressed: onGallery,
+              icon: const Icon(Icons.photo_library_rounded),
+              label: Text(s.visualSearchFromGallery),
+            ),
         ],
       ],
     );

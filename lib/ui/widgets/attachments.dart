@@ -2,14 +2,15 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../../core/app_paths.dart';
+import '../../core/platform_info.dart';
 import '../../core/strings.dart';
 import '../../core/theme.dart';
 import '../../core/transitions.dart';
 import '../../data/node.dart';
 import '../../services/attachment_service.dart';
+import '../../services/export_share.dart';
 import '../../services/platform_bridge.dart';
 import '../sharing/sharing_scope.dart';
 import 'photo_viewer.dart';
@@ -91,7 +92,7 @@ Future<void> shareAttachment(BuildContext context, Attachment a) async {
   final s = AppStrings.of(context);
   final messenger = ScaffoldMessenger.of(context);
   if (a.url case final url?) {
-    await SharePlus.instance.share(ShareParams(text: url, subject: a.name));
+    await ExportShare.text(context, text: url, subject: a.name);
     return;
   }
   final file = AppPaths.imageFile(a.file);
@@ -99,7 +100,13 @@ Future<void> shareAttachment(BuildContext context, Attachment a) async {
     messenger.showSnackBar(SnackBar(content: Text(s.attachmentNotHere)));
     return;
   }
-  await SharePlus.instance.share(ShareParams(files: [XFile(file.path, mimeType: a.mime, name: a.name)]));
+  final suggested = a.extension.isEmpty ? a.name : '${a.name}.${a.extension.toLowerCase()}';
+  await ExportShare.file(
+    context,
+    file: file,
+    mimeType: a.mime ?? 'application/octet-stream',
+    suggestedName: suggested,
+  );
 }
 
 /// "Ek ekle": nereden ekleneceği sorulur, seçilen dosyalar envanterin klasörüne
@@ -126,8 +133,10 @@ Future<List<Attachment>> pickAttachments(BuildContext context, {required List<At
           children: [
             const SizedBox(height: 12),
             option('document', Icons.description_outlined, s.attachDocument, s.attachDocumentHint),
-            option('photo', Icons.photo_camera_rounded, s.takePhoto),
-            option('video', Icons.videocam_rounded, s.attachRecordVideo),
+            if (hasCameraScanner) ...[
+              option('photo', Icons.photo_camera_rounded, s.takePhoto),
+              option('video', Icons.videocam_rounded, s.attachRecordVideo),
+            ],
             option('gallery', Icons.photo_library_rounded, s.attachFromGallery),
             option('link', Icons.link_rounded, s.attachLink, s.attachLinkHint),
             const SizedBox(height: 12),

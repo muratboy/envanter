@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/platform_info.dart';
 import '../../core/theme.dart';
 import '../../data/node.dart';
 import '../../services/location_service.dart';
@@ -129,15 +130,17 @@ class _LocationSheetState extends State<LocationSheet> {
               const SizedBox(height: 4),
               Text(s.physicalLocationHint, style: theme.textTheme.bodySmall),
               const SizedBox(height: 18),
-              OutlinedButton.icon(
-                onPressed: _busy ? null : _autoLocate,
-                icon: _busy
-                    ? const SizedBox(
-                        width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.my_location_rounded),
-                label: Text(_busy ? s.locating : s.autoLocate),
-              ),
-              const SizedBox(height: 16),
+              if (hasGpsLocation) ...[
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _autoLocate,
+                  icon: _busy
+                      ? const SizedBox(
+                          width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.my_location_rounded),
+                  label: Text(_busy ? s.locating : s.autoLocate),
+                ),
+                const SizedBox(height: 16),
+              ],
               TextField(
                 controller: _labelCtrl,
                 onTapOutside: dismissKeyboard,

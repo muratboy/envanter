@@ -6,9 +6,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../data/node.dart';
+import 'export_share.dart';
 
 /// Okunan kod: uygulamanın kendi QR etiketi (kayıt kimliği) ya da bir ürünün
 /// barkodu ([barcode]; o zaman [id] boştur, kayıt barkoda göre aranır).
@@ -46,14 +46,20 @@ class QrService {
     GlobalKey boundaryKey, {
     required String fileName,
     String? text,
+    BuildContext? context,
   }) async {
     final bytes = await capture(boundaryKey);
     if (bytes == null) return;
     final dir = await getTemporaryDirectory();
     final file = File(p.join(dir.path, '$fileName.png'));
     await file.writeAsBytes(bytes, flush: true);
-    await SharePlus.instance.share(
-      ShareParams(files: [XFile(file.path, mimeType: 'image/png')], text: text),
+    await ExportShare.file(
+      context != null && context.mounted ? context : null,
+      file: file,
+      mimeType: 'image/png',
+      suggestedName: '$fileName.png',
+      text: text,
+      deleteTemp: true,
     );
   }
 

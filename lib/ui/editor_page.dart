@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../core/money.dart';
+import '../core/platform_info.dart';
 import '../core/strings.dart';
 import '../core/transitions.dart';
 import '../data/node.dart';
@@ -168,6 +169,7 @@ class _NodeEditorPageState extends State<NodeEditorPage> {
     // Ayar aciksa yeni klasöre konumu kendiliğinden ekle.
     final store = InventoryScope.read(context);
     if (widget.isNew &&
+        hasGpsLocation &&
         store.settings.autoLocationOnCreate &&
         widget.node.isContainer &&
         !widget.node.hasGeo) {
@@ -220,33 +222,40 @@ class _NodeEditorPageState extends State<NodeEditorPage> {
 
   Future<void> _pickImage() async {
     final s = AppStrings.of(context);
-    final choice = await showAppSheet<String>(context, (context) {
-      return SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 12),
-            ListTile(
-              leading: const Icon(Icons.photo_camera_rounded),
-              title: Text(s.takePhoto),
-              onTap: () => Navigator.of(context).pop('camera'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_library_rounded),
-              title: Text(s.pickFromGallery),
-              onTap: () => Navigator.of(context).pop('gallery'),
-            ),
-            if (_draft.hasImage)
+    final String? choice;
+    if (!hasCameraScanner && !_draft.hasImage) {
+      // Masaüstünde kamera yok ve kaldırılacak fotoğraf da yok: doğrudan dosya seçici açılır.
+      choice = 'gallery';
+    } else {
+      choice = await showAppSheet<String>(context, (context) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 12),
+              if (hasCameraScanner)
+                ListTile(
+                  leading: const Icon(Icons.photo_camera_rounded),
+                  title: Text(s.takePhoto),
+                  onTap: () => Navigator.of(context).pop('camera'),
+                ),
               ListTile(
-                leading: const Icon(Icons.hide_image_rounded),
-                title: Text(s.removePhoto),
-                onTap: () => Navigator.of(context).pop('remove'),
+                leading: const Icon(Icons.photo_library_rounded),
+                title: Text(s.pickFromGallery),
+                onTap: () => Navigator.of(context).pop('gallery'),
               ),
-            const SizedBox(height: 12),
-          ],
-        ),
-      );
-    });
+              if (_draft.hasImage)
+                ListTile(
+                  leading: const Icon(Icons.hide_image_rounded),
+                  title: Text(s.removePhoto),
+                  onTap: () => Navigator.of(context).pop('remove'),
+                ),
+              const SizedBox(height: 12),
+            ],
+          ),
+        );
+      });
+    }
     if (choice == null || !mounted) return;
 
     if (choice == 'remove') {
@@ -1496,11 +1505,13 @@ class _NodeEditorPageState extends State<NodeEditorPage> {
                         ? LocationService.format(_draft.lat!, _draft.lng!)
                         : s.gpsLocationHint,
                     onTap: _editGeoLocation,
-                    trailing: IconButton(
-                      tooltip: s.useCurrentLocation,
-                      icon: const Icon(Icons.my_location_rounded),
-                      onPressed: _locating ? null : _autoLocate,
-                    ),
+                    trailing: hasGpsLocation
+                        ? IconButton(
+                            tooltip: s.useCurrentLocation,
+                            icon: const Icon(Icons.my_location_rounded),
+                            onPressed: _locating ? null : _autoLocate,
+                          )
+                        : null,
                   ),
               ],
             ),
@@ -1676,11 +1687,13 @@ class _NodeEditorPageState extends State<NodeEditorPage> {
                     title: s.barcode,
                     subtitle: _draft.barcode ?? (_draft.isContainer ? s.containerBarcodeHint : s.barcodeHint),
                     onTap: _typeBarcode,
-                    trailing: IconButton(
-                      icon: const Icon(Icons.photo_camera_outlined),
-                      tooltip: s.scanBarcode,
-                      onPressed: _scanBarcode,
-                    ),
+                    trailing: hasCameraScanner
+                        ? IconButton(
+                            icon: const Icon(Icons.photo_camera_outlined),
+                            tooltip: s.scanBarcode,
+                            onPressed: _scanBarcode,
+                          )
+                        : null,
                   ),
                   if (!_draft.isContainer) ...[
                     const PaperDivider(),

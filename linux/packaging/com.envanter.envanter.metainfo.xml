@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.envanter.envanter</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>Envanter</name>
+  <summary>Visual inventory for home, workshop, or library</summary>
+  <summary xml:lang="tr">Ev, atölye ya da kütüphane için görsel envanter</summary>
+  <developer id="io.github.muratboy">
+    <name>Murat Boy</name>
+  </developer>
+  <url type="homepage">https://github.com/muratboy/envanter</url>
+  <url type="bugtracker">https://github.com/muratboy/envanter/issues</url>
+  <description>
+    <p>
+      Envanter is an offline-first visual inventory application for organizing items in your home,
+      workshop, storage, or personal library. Everything lives in a single tree of folders and
+      items, stored locally on your device with optional peer-to-peer synchronization over your
+      local Wi-Fi network.
+    </p>
+    <p xml:lang="tr">
+      Envanter, evdeki, atölyedeki, depodaki ya da kütüphanedeki eşyaları düzenlemek için
+      sunucusuz, görsel bir envanter uygulamasıdır. Tüm kayıtlar klasör ve eşyalardan oluşan tek
+      bir ağaçta cihazda tutulur; istenirse aynı yerel ağdaki diğer cihazlarla eşitlenir.
+    </p>
+  </description>
+  <launchable type="desktop-id">com.envanter.envanter.desktop</launchable>
+  <provides>
+    <binary>envanter</binary>
+  </provides>
+  <categories>
+    <category>Utility</category>
+  </categories>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="1.3.2" date="2026-11-27" />
+  </releases>
+</component>

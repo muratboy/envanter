@@ -29,6 +29,7 @@ class _QrSheetState extends State<QrSheet> {
         _boundaryKey,
         fileName: 'envanter_${QrService.safeFileName(label)}',
         text: label,
+        context: context,
       );
     } finally {
       if (mounted) setState(() => _sharing = false);

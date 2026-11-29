@@ -19,7 +19,9 @@ class AppPaths {
   static String get rootDir => _root ?? docsDir;
 
   static Future<void> init() async {
-    final dir = await getApplicationDocumentsDirectory();
+    // Linux'ta XDG veri dizini (`~/.local/share/com.envanter.envanter/`); kullanıcının
+    // Belgeler klasörüne uygulama dosyaları dağıtılmasın. Android eski yolunda kalır.
+    final dir = Platform.isLinux ? await getApplicationSupportDirectory() : await getApplicationDocumentsDirectory();
     _root = dir.path;
     useDirectory(dir.path);
   }

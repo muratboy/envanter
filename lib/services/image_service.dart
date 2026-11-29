@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 import '../core/app_paths.dart';
+import '../core/platform_info.dart';
 import 'platform_bridge.dart';
 
 class ImageService {
@@ -29,10 +30,20 @@ class ImageService {
       imageQuality: 88,
     );
     if (shot == null) return null;
-    final ext = p.extension(shot.path).isEmpty ? '.jpg' : p.extension(shot.path);
-    final relative = p.join('images', '${_uuid.v4()}$ext');
     final base = personal ? AppPaths.rootDir : AppPaths.docsDir;
     Directory(p.join(base, 'images')).createSync(recursive: true);
+    if (isLinuxDesktop) {
+      // image_picker_linux maxWidth/maxHeight seçeneklerini uygulamaz; büyük masaüstü
+      // fotoğrafları eşitleme ve yedekleri şişirmesin diye JPEG olarak küçültülür.
+      final relative = p.join('images', '${_uuid.v4()}.jpg');
+      final outPath = p.join(base, relative);
+      if (await importImage(shot.path, outPath)) {
+        AppPaths.forget(relative);
+        return relative;
+      }
+    }
+    final ext = p.extension(shot.path).isEmpty ? '.jpg' : p.extension(shot.path);
+    final relative = p.join('images', '${_uuid.v4()}$ext');
     await File(shot.path).copy(p.join(base, relative));
     AppPaths.forget(relative);
     return relative;

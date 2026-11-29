@@ -34,6 +34,8 @@ dependencies:
     sdk: flutter
 
   sqflite: ^2.4.4
+  # Linux masaüstünde sqflite için FFI sürücüsü; Android kendi sqflite_android'ini kullanır.
+  sqflite_common_ffi: ^2.4.3
   path: ^1.9.1
   path_provider: ^2.1.6
   uuid: ^4.6.0
@@ -67,7 +69,14 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
-  sqflite_common_ffi: ^2.4.3
+
+# sqlite3 paketinin yerel kancası varsayılan olarak GitHub'dan derlenmiş ikili indirir ve
+# Android APK'sına da ekler. "system" ile indirme yapılmaz: Android'e ek ikili girmez,
+# Linux AppImage paketinde ise libsqlite3.so paketle birlikte gelir.
+hooks:
+  user_defines:
+    sqlite3:
+      source: system
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

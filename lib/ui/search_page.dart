@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../core/platform_info.dart';
 import '../core/strings.dart';
 import '../core/text_match.dart';
 import '../data/node.dart';
@@ -410,11 +411,13 @@ class _SearchPageState extends State<SearchPage> {
                         borderSide: BorderSide(color: tones.ink, width: 1.4),
                       ),
                       suffixIcon: query.isEmpty
-                          ? IconButton(
-                              icon: const Icon(Icons.qr_code_scanner_rounded),
-                              tooltip: s.scanQr,
-                              onPressed: _scan,
-                            )
+                          ? (hasCameraScanner
+                              ? IconButton(
+                                  icon: const Icon(Icons.qr_code_scanner_rounded),
+                                  tooltip: s.scanQr,
+                                  onPressed: _scan,
+                                )
+                              : null)
                           : IconButton(
                               icon: const Icon(Icons.close_rounded),
                               tooltip: s.clear,
@@ -451,11 +454,12 @@ class _SearchPageState extends State<SearchPage> {
                     runSpacing: 8,
                     alignment: WrapAlignment.center,
                     children: [
-                      OutlinedButton.icon(
-                        onPressed: _scan,
-                        icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                        label: Text(s.scanQr),
-                      ),
+                      if (hasCameraScanner)
+                        OutlinedButton.icon(
+                          onPressed: _scan,
+                          icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
+                          label: Text(s.scanQr),
+                        ),
                       OutlinedButton.icon(
                         onPressed: _visualSearch,
                         icon: const Icon(Icons.image_search_rounded, size: 18),
@@ -542,16 +546,18 @@ class _Hint extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: _Shortcut(
-                icon: Icons.qr_code_scanner_rounded,
-                title: strings.scanQr,
-                subtitle: strings.qrShortcutHint,
-                color: kCardPalette[2],
-                onTap: onScan,
+            if (hasCameraScanner) ...[
+              Expanded(
+                child: _Shortcut(
+                  icon: Icons.qr_code_scanner_rounded,
+                  title: strings.scanQr,
+                  subtitle: strings.qrShortcutHint,
+                  color: kCardPalette[2],
+                  onTap: onScan,
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
+              const SizedBox(width: 12),
+            ],
             Expanded(
               child: _Shortcut(
                 icon: Icons.image_search_rounded,

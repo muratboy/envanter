@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Envanter
+GenericName=Visual Inventory
+GenericName[tr]=Görsel Envanter
+Comment=Visual inventory for home, workshop, or library — offline with optional local-network sync
+Comment[tr]=Ev, atölye ve kütüphane için görsel envanter — sunucusuz, isteğe bağlı yerel ağ eşitlemeli
+Exec=envanter %U
+Icon=com.envanter.envanter
+Terminal=false
+Categories=Utility;
+Keywords=inventory;home;items;storage;qr;barcode;
+Keywords[tr]=envanter;ev;eşya;depo;kütüphane;koli;qr;barkod;
+StartupNotify=true
+StartupWMClass=com.envanter.envanter

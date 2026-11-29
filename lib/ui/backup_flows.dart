@@ -2,10 +2,11 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
+import '../core/platform_info.dart';
 import '../services/auto_backup.dart';
 import '../services/backup_service.dart';
+import '../services/export_share.dart';
 import '../services/platform_bridge.dart';
 import '../state/inventory_host.dart';
 import '../state/inventory_store.dart';
@@ -42,16 +43,16 @@ class BackupFlows {
       } finally {
         busy.close();
       }
-      final shared = await SharePlus.instance.share(
-        ShareParams(
-          files: [XFile(file.path, mimeType: 'application/zip')],
-          text: s.exportShareText,
-        ),
+      final saved = await ExportShare.file(
+        context.mounted ? context : null,
+        file: file,
+        mimeType: 'application/zip',
+        text: s.exportShareText,
+        deleteTemp: true,
       );
-      messenger.hideCurrentSnackBar();
+      if (!isLinuxDesktop) messenger.hideCurrentSnackBar();
       // Pencere kapatıldıysa dosya bir yere gitmedi; yedek alınmış sayılmaz.
-      // Android hedefi her zaman bildiremiyor ("unavailable"): o da sayılır.
-      if (shared.status != ShareResultStatus.dismissed) await store.markBackedUp();
+      if (saved) await store.markBackedUp();
     } on Object catch (e) {
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(SnackBar(content: Text(s.exportFailed('$e'))));
@@ -146,11 +147,14 @@ class BackupFlows {
         result = await BackupService.import(File(path), store, onProgress: busy.report);
       } finally {
         busy.close();
-        // Önbelleğe alınan kopya artık gereksiz (büyük bir yedek yer tutmasın).
-        try {
-          await File(path).delete();
-        } on FileSystemException {
-          // Sistem önbelleği zaten temizler.
+        // Android'de önbelleğe kopyalanan yedek artık gereksiz; Linux'ta seçici
+        // kullanıcının özgün dosyasının yolunu döndüğü için o dosya silinmez.
+        if (!isLinuxDesktop) {
+          try {
+            await File(path).delete();
+          } on FileSystemException {
+            // Sistem önbelleği zaten temizler.
+          }
         }
       }
       messenger.hideCurrentSnackBar();

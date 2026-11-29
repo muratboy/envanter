@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../core/platform_info.dart';
 import '../core/strings.dart';
 import '../core/theme.dart';
 import '../data/settings.dart';
+import '../services/linux_desktop.dart';
 import '../state/inventory_host.dart';
 import '../state/inventory_store.dart';
 import 'backup_flows.dart';
@@ -171,23 +173,24 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                             ],
                           ),
-                          PaperSection(
-                            title: s.location,
-                            children: [
-                              PaperRow(
-                                icon: Icons.my_location_rounded,
-                                title: s.autoLocationTitle,
-                                subtitle: s.autoLocationSubtitle,
-                                onTap: () => store.updateSettings(
-                                  settings.copyWith(autoLocationOnCreate: !settings.autoLocationOnCreate),
+                          if (hasGpsLocation)
+                            PaperSection(
+                              title: s.location,
+                              children: [
+                                PaperRow(
+                                  icon: Icons.my_location_rounded,
+                                  title: s.autoLocationTitle,
+                                  subtitle: s.autoLocationSubtitle,
+                                  onTap: () => store.updateSettings(
+                                    settings.copyWith(autoLocationOnCreate: !settings.autoLocationOnCreate),
+                                  ),
+                                  trailing: Switch(
+                                    value: settings.autoLocationOnCreate,
+                                    onChanged: (v) => store.updateSettings(settings.copyWith(autoLocationOnCreate: v)),
+                                  ),
                                 ),
-                                trailing: Switch(
-                                  value: settings.autoLocationOnCreate,
-                                  onChanged: (v) => store.updateSettings(settings.copyWith(autoLocationOnCreate: v)),
-                                ),
-                              ),
-                            ],
-                          ),
+                              ],
+                            ),
                           PaperSection(
                             title: s.datesSection,
                             children: [
@@ -209,29 +212,32 @@ class _SettingsPageState extends State<SettingsPage> {
                                   await store.updateSettings(store.settings.copyWith(expiryWarning: span));
                                 },
                               ),
-                              const PaperDivider(),
-                              // Telefon bildirimi; açılınca izin istenir, izin yoksa söylenir.
-                              ValueListenableBuilder<bool?>(
-                                valueListenable: DateNotifier.instance.permitted,
-                                builder: (context, permitted, _) {
-                                  final denied = settings.dateNotifications && permitted == false;
-                                  return PaperRow(
-                                    icon: Icons.notifications_rounded,
-                                    title: s.notifySetting,
-                                    subtitle: s.notifySettingHint,
-                                    footnote: denied ? s.notifyDenied : null,
-                                    tint: denied ? tones.danger : null,
-                                    onTap: denied ? () => DateNotifier.instance.requestPermission() : null,
-                                    trailing: Switch(
-                                      value: settings.dateNotifications,
-                                      onChanged: (on) async {
-                                        await store.updateSettings(store.settings.copyWith(dateNotifications: on));
-                                        if (on) await DateNotifier.instance.requestPermission();
-                                      },
-                                    ),
-                                  );
-                                },
-                              ),
+                              if (!isLinuxDesktop) ...[
+                                const PaperDivider(),
+                                // Telefon bildirimi; açılınca izin istenir, izin yoksa söylenir.
+                                // Linux'ta zamanlanmış tarih alarmı olmadığı için gizlenir.
+                                ValueListenableBuilder<bool?>(
+                                  valueListenable: DateNotifier.instance.permitted,
+                                  builder: (context, permitted, _) {
+                                    final denied = settings.dateNotifications && permitted == false;
+                                    return PaperRow(
+                                      icon: Icons.notifications_rounded,
+                                      title: s.notifySetting,
+                                      subtitle: s.notifySettingHint,
+                                      footnote: denied ? s.notifyDenied : null,
+                                      tint: denied ? tones.danger : null,
+                                      onTap: denied ? () => DateNotifier.instance.requestPermission() : null,
+                                      trailing: Switch(
+                                        value: settings.dateNotifications,
+                                        onChanged: (on) async {
+                                          await store.updateSettings(store.settings.copyWith(dateNotifications: on));
+                                          if (on) await DateNotifier.instance.requestPermission();
+                                        },
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ],
                             ],
                           ),
                           // Yeni fiyatların birimi (eşyanın kendi fiyatı birimiyle saklanır).
@@ -337,18 +343,20 @@ class _SettingsPageState extends State<SettingsPage> {
                                   ],
                                 ),
                               ),
-                              const PaperDivider(),
-                              // Kişisel: bütün envanterlerde aynı.
-                              PaperRow(
-                                icon: Icons.screen_rotation_rounded,
-                                title: s.rotateTitle,
-                                subtitle: s.rotateHint,
-                                onTap: () => _setRotate(store, !settings.rotateScreen),
-                                trailing: Switch(
-                                  value: settings.rotateScreen,
-                                  onChanged: (on) => _setRotate(store, on),
+                              if (!isLinuxDesktop) ...[
+                                const PaperDivider(),
+                                // Kişisel: bütün envanterlerde aynı.
+                                PaperRow(
+                                  icon: Icons.screen_rotation_rounded,
+                                  title: s.rotateTitle,
+                                  subtitle: s.rotateHint,
+                                  onTap: () => _setRotate(store, !settings.rotateScreen),
+                                  trailing: Switch(
+                                    value: settings.rotateScreen,
+                                    onChanged: (on) => _setRotate(store, on),
+                                  ),
                                 ),
-                              ),
+                              ],
                             ],
                           ),
                           PaperSection(
@@ -368,9 +376,9 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                             ],
                           ),
-                          // Kapalı envanterlerin arka planda eşitlenmesi (yalnızca birden
-                          // çok envanter olabilen kurulumda; varsayılan açık).
-                          if (host != null)
+                          // Kapalı envanterlerin arka planda eşitlenmesi (yalnızca Android'deki
+                          // arka plan işiyle ve birden çok envanter olabilen kurulumda; varsayılan açık).
+                          if (host != null && !isLinuxDesktop)
                             PaperSection(
                               title: s.sharing,
                               children: [
@@ -432,6 +440,8 @@ class _SettingsPageState extends State<SettingsPage> {
                               ),
                             ],
                           ),
+                          // Linux AppImage içinden çalışırken tek tıkla uygulama menüsüne kurulum.
+                          if (isLinuxDesktop && DesktopInstaller.isAppImage) const _DesktopInstallSection(),
                           ],
                   ),
                 ),
@@ -489,6 +499,74 @@ class _StorageRowState extends State<_StorageRow> {
 Future<void> _setRotate(InventoryStore store, bool on) async {
   await store.updateSettings(store.settings.copyWith(rotateScreen: on));
   await applyOrientation(rotate: on);
+}
+
+/// AppImage'i Linux uygulama menüsüne ekler, günceller ya da kaldırır.
+class _DesktopInstallSection extends StatefulWidget {
+  const _DesktopInstallSection();
+
+  @override
+  State<_DesktopInstallSection> createState() => _DesktopInstallSectionState();
+}
+
+class _DesktopInstallSectionState extends State<_DesktopInstallSection> {
+  late bool _installed = DesktopInstaller.isInstalled();
+  bool _busy = false;
+
+  Future<void> _install() async {
+    final s = InventoryScope.read(context).strings;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    final ok = await DesktopInstaller.install();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _installed = DesktopInstaller.isInstalled();
+    });
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(ok ? s.desktopInstalledDone : s.desktopInstallFailed)));
+  }
+
+  Future<void> _uninstall() async {
+    final s = InventoryScope.read(context).strings;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    await DesktopInstaller.uninstall();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _installed = DesktopInstaller.isInstalled();
+    });
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(s.desktopUninstalledDone)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = InventoryScope.of(context).strings;
+    return PaperSection(
+      title: s.desktopSection,
+      children: [
+        PaperRow(
+          icon: _installed ? Icons.check_circle_outline_rounded : Icons.install_desktop_rounded,
+          title: _installed ? s.desktopInstalledTitle : s.desktopInstallTitle,
+          subtitle: _installed ? s.desktopInstalledHint : s.desktopInstallHint,
+          onTap: _busy ? null : _install,
+          trailing: _installed
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton(onPressed: _busy ? null : _install, child: Text(s.desktopUpdate)),
+                    TextButton(onPressed: _busy ? null : _uninstall, child: Text(s.desktopUninstall)),
+                  ],
+                )
+              : FilledButton.tonal(onPressed: _busy ? null : _install, child: Text(s.desktopInstallTitle)),
+        ),
+      ],
+    );
+  }
 }
 
 /// Yan yana seçenek kutucukları (tema, dil); seçili olan mürekkeple çizili.

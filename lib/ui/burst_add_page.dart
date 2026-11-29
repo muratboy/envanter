@@ -13,6 +13,7 @@ import 'package:uuid/uuid.dart';
 
 import '../core/app_paths.dart';
 import '../core/palette.dart';
+import '../core/platform_info.dart';
 import '../core/theme.dart';
 import '../core/transitions.dart';
 import '../data/node.dart';
@@ -58,8 +59,12 @@ class BurstAddPage extends StatefulWidget {
   /// adımında açılır.
   final List<String>? initialShots;
 
-  /// "+" → "Seri ekle": kamerayla mı, galeriden mi.
+  /// "+" → "Seri ekle": kamerayla mı, galeriden mi. Masaüstünde doğrudan dosya seçici.
   static Future<void> start(BuildContext context, String parentId) async {
+    if (!hasCameraScanner) {
+      await open(context, parentId, source: BurstSource.gallery);
+      return;
+    }
     final s = InventoryScope.read(context).strings;
     final source = await showAppSheet<BurstSource>(
       context,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../core/platform_info.dart';
 import '../core/strings.dart';
 import '../core/theme.dart';
 import '../data/node.dart';
@@ -679,11 +680,12 @@ class _AuditPageState extends State<AuditPage> {
           onPressed: () => Navigator.of(context).maybePop(),
         ),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.qr_code_scanner_rounded),
-            tooltip: s.scanBarcode,
-            onPressed: _scanBarcode,
-          ),
+          if (hasCameraScanner || widget.scan != null)
+            IconButton(
+              icon: const Icon(Icons.qr_code_scanner_rounded),
+              tooltip: s.scanBarcode,
+              onPressed: _scanBarcode,
+            ),
         ],
         // Kapsülün dışında, düzenleyicideki "Kaydet" gibi; kısa adla. Kapsülün içinde uzun adıyla
         // 411 dp'lik telefonda başlığa sığmıyor, sağdan kesiliyordu.

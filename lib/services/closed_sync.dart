@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter/services.dart';
+import 'package:sqflite_common_ffi/sqflite_common_ffi.dart';
 
 import '../core/app_paths.dart';
 import '../core/strings.dart';
@@ -210,6 +212,10 @@ Future<void> _visitMain(_VisitRequest request) async {
   try {
     // Yerel kanallar (sqflite, çoklu yayın kilidi) bu yalıtımdan da kullanılabilsin.
     if (request.token case final token?) BackgroundIsolateBinaryMessenger.ensureInitialized(token);
+    if (request.setup == null && Platform.isLinux) {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+    }
     await request.setup?.call(request.setupArg);
     AppStrings.systemIsTurkish = request.turkish;
     final library = await InventoryLibrary.load(rootDir: request.rootDir, dbDir: request.dbDir, readOnly: true);

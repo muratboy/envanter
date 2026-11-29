@@ -5,10 +5,10 @@
 <h1 align="center">Envanter</h1>
 
 Ev, atölye, depo ya da küçük bir kütüphane için görsel envanter uygulaması.
-Flutter ile yazıldı, şu an Android'de çalışıyor. Sunucu yok: veriler cihazda tutulur,
-istenirse aynı Wi-Fi'deki kişilerle ortak kullanılır.
+Flutter ile yazıldı; Android'de ve Linux masaüstünde (AppImage) çalışır. Sunucu yok: veriler cihazda tutulur,
+istenirse aynı Wi-Fi'deki kişilerle ortak kullanılır (telefon ve bilgisayar arasında da).
 Arayüz Türkçe ve İngilizce; Ayarlar'dan seçilir ya da cihaz dilini izler.
-Telefonda ve tablette, dikey ve yatay çalışır.
+Telefonda, tablette ve masaüstünde, dikey ve yatay çalışır.
 
 <p align="center">
   <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="30%"
@@ -859,14 +859,38 @@ Bir kartoteks ya da arşiv dolabı: renkli olan yalnızca kartların kendisi,
   (ana ekran → ... → o klasör). Klasör silinmişse ana ekranda başlanır. Bu
   bilgi de cihazda kalır.
 
+## Linux (AppImage)
+
+Envanter, x86_64 Linux dağıtımlarında tek dosyalık **AppImage** olarak çalışır:
+
+```bash
+chmod +x Envanter-*-x86_64.AppImage
+./Envanter-*-x86_64.AppImage
+```
+
+Uygulama menüsüne simgesiyle kurmak için üç yol var (yönetici yetkisi gerekmez):
+
+- Uygulamanın içinden: **Ayarlar → Bana ait → Masaüstü → Uygulama menüsüne kur**
+- Uçbirimden: `./Envanter-*-x86_64.AppImage --install` (kaldırmak için `--uninstall`)
+- Ya da **Gear Lever** / **AppImageLauncher** gibi AppImage yöneticileriyle doğrudan
+
+Veriler XDG standardına uygun olarak `~/.local/share/com.envanter.envanter/` altında tutulur
+(kaldırıldığında verilerine dokunulmaz). Masaüstünde dışa aktarılan yedek, PDF ve CSV dosyaları
+yerel "Farklı kaydet" penceresiyle kaydedilir, paylaşılan metinler panoya kopyalanır; canlı kamera
+taraması ve GPS konumu yalnızca Android'dedir, ortak kullanım (yerel ağ eşitlemesi) Android ve
+Linux cihazlar arasında doğrudan çalışır.
+
 ## Çalıştırma
 
 ```bash
 flutter pub get
 flutter run                          # bağlı cihaz ya da emülatörde
+flutter run -d linux                 # Linux masaüstünde
 flutter test                         # birim ve arayüz testleri
 flutter build apk --release          # tek APK (üç ABI birlikte, ~77 MB)
 flutter build apk --split-per-abi    # cihaz başına daha küçük APK'lar
+flutter build linux --release        # Linux masaüstü paketi
+./tool/build_appimage.sh             # Linux AppImage (dist/Envanter-<sürüm>-x86_64.AppImage)
 ```
 
 Bu makinede araçlar şuraya kuruldu; PATH'e eklemen gerekir:
@@ -909,8 +933,10 @@ lib/
                widgets/paper.dart: kağıt panel, satır, kayıt satırı; ink_art.dart: çizimler
 assets/fonts/  Manrope (arayüz) ve Fraunces (başlık), OFL lisanslı sabit kopyalar
 tool/
+  build_appimage.sh  Linux masaüstü derlemesi ve kurulabilir AppImage paketi
   lan_peer_sim.dart  emülatörle denemek için bilgisayarda çalışan ikinci "telefon"
   simge.py           uygulama simgelerinin tek kaynağı: Android kaynaklarını ve mağaza simgesini çizer
+linux/         Linux GTK3 masaüstü başlatıcısı, yerel dosya seçici kanalı ve AppImage metaverisi
 fastlane/      mağaza sayfası görselleri (simge, ekran görüntüleri); README de bunları gösterir
 ```
 

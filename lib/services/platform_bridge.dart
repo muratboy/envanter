@@ -1,6 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 
-/// MainActivity'deki küçük yerel işler.
+import '../core/platform_info.dart';
+import 'linux_desktop.dart';
+
+/// Yerel platform işleri: Android'de MainActivity / PlatformCalls,
+/// Linux masaüstünde GTK3 kanalı ve [LinuxDesktop].
 class PlatformBridge {
   static const _channel = MethodChannel('envanter/platform');
 
@@ -164,9 +170,47 @@ class PlatformBridge {
     }
   }
 
+  /// Linux masaüstünde "Farklı kaydet" penceresiyle [sourcePath] dosyasını kullanıcının
+  /// seçtiği yere kopyalar. Kaydedilen yolu döner; vazgeçilirse ya da yazılamazsa null.
+  static Future<String?> saveFile({
+    required String sourcePath,
+    required String suggestedName,
+    String? mimeType,
+  }) async {
+    try {
+      final dest = await _channel.invokeMethod<String>(
+        'saveFile',
+        {'suggestedName': suggestedName, 'mime': mimeType},
+      );
+      if (dest == null || dest.isEmpty) return null;
+      final src = File(sourcePath);
+      final target = File(dest);
+      await target.parent.create(recursive: true);
+      final part = File('$dest.part');
+      try {
+        await src.copy(part.path);
+        await part.rename(target.path);
+      } on FileSystemException {
+        try {
+          if (await part.exists()) await part.delete();
+        } on Object {
+          // Temizlik hatası önemsiz.
+        }
+        // Ağ paylaşımı / FUSE gibi yeniden adlandırma desteklemeyen yerlerde doğrudan kopyala.
+        await src.copy(target.path);
+      }
+      return dest;
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   /// [path]'teki dosyayı klasöre [name] adıyla yazar; klasörde en yeni [keep]
   /// yedek kalır. İzin geri alındıysa ya da yazılamadıysa false.
   static Future<bool> writeBackup(String uri, String path, String name, int keep) async {
+    if (isLinuxDesktop) return LinuxDesktop.writeBackup(uri, path, name, keep);
     try {
       return await _channel.invokeMethod<bool>('writeBackup', {'uri': uri, 'path': path, 'name': name, 'keep': keep}) ??
           false;
@@ -182,6 +226,17 @@ class PlatformBridge {
   /// türü, boyutu döner; [max] bayttan büyük olan kopyalanmaz (`tooLarge`).
   /// Vazgeçilirse ya da yerel taraf yoksa boş liste.
   static Future<List<PickedDocument>> pickDocuments(String dir, {required int max}) async {
+    if (isLinuxDesktop) {
+      try {
+        final paths = await _channel.invokeListMethod<String>('pickDocuments');
+        if (paths == null || paths.isEmpty) return const [];
+        return await LinuxDesktop.copyDocuments(paths, dir, max: max);
+      } on PlatformException {
+        return const [];
+      } on MissingPluginException {
+        return const [];
+      }
+    }
     try {
       final list = await _channel.invokeListMethod<Object?>('pickDocuments', {'dir': dir, 'max': max});
       return [
@@ -221,6 +276,7 @@ class PlatformBridge {
   /// Galeriden seçilen fotoğrafı küçültüp (en uzun kenar [max]) [out]'a JPEG yazar; yerelde birkaç tanesi
   /// birden işlenir. Alınamadıysa false.
   static Future<bool> importImage(String uri, String out, {int max = 1800, int quality = 88}) async {
+    if (isLinuxDesktop) return LinuxDesktop.importImage(uri, out, max: max, quality: quality);
     try {
       final args = {'uri': uri, 'out': out, 'max': max, 'quality': quality};
       return await _channel.invokeMethod<bool>('importImage', args) ?? false;
@@ -301,6 +357,7 @@ class PlatformBridge {
   /// Videonun bir karesini ya da PDF'in ilk sayfasını [out]'a küçük resim
   /// olarak yazar. Yazılamadıysa (tür desteklenmiyor, testler) false.
   static Future<bool> thumbnail(String path, String mime, String out, {int size = 320}) async {
+    if (isLinuxDesktop) return LinuxDesktop.thumbnail(path, mime, out, size: size);
     try {
       return await _channel.invokeMethod<bool>('thumbnail', {'path': path, 'mime': mime, 'out': out, 'size': size}) ??
           false;

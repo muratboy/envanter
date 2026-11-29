@@ -1064,6 +1064,24 @@ abstract class AppStrings {
   String get burstSaving;
   String burstTarget(String place);
   String get burstRemoveShot;
+
+  // Masaüstü (Linux): dosya kaydetme, pano, AppImage kurulumu.
+  String savedToFile(String name);
+  String get saveFileFailed;
+  String get open;
+  String get copiedToClipboard;
+  String get burstAddHintDesktop;
+  String get visualSearchPicking;
+  String get desktopSection;
+  String get desktopInstallTitle;
+  String get desktopInstallHint;
+  String get desktopInstalledTitle;
+  String get desktopInstalledHint;
+  String get desktopInstalledDone;
+  String get desktopInstallFailed;
+  String get desktopUpdate;
+  String get desktopUninstall;
+  String get desktopUninstalledDone;
 }
 
 class TrStrings extends AppStrings {
@@ -3154,6 +3172,39 @@ class TrStrings extends AppStrings {
   String burstTarget(String place) => 'Nereye: $place';
   @override
   String get burstRemoveShot => 'Bu fotoğrafı çıkar';
+
+  @override
+  String savedToFile(String name) => 'Kaydedildi: $name';
+  @override
+  String get saveFileFailed => 'Dosya kaydedilemedi.';
+  @override
+  String get open => 'Aç';
+  @override
+  String get copiedToClipboard => 'Panoya kopyalandı';
+  @override
+  String get burstAddHintDesktop => 'Dosyadan birden çok fotoğraf seç; her fotoğraf bir eşya olur';
+  @override
+  String get visualSearchPicking => 'Dosya seçiliyor…';
+  @override
+  String get desktopSection => 'Masaüstü';
+  @override
+  String get desktopInstallTitle => 'Uygulama menüsüne kur';
+  @override
+  String get desktopInstallHint => 'Envanter\'i simgesiyle sistem uygulama menüsüne ekler';
+  @override
+  String get desktopInstalledTitle => 'Uygulama menüsünde kurulu';
+  @override
+  String get desktopInstalledHint => 'Kurulumu güncelle ya da menüden kaldır';
+  @override
+  String get desktopInstalledDone => 'Uygulama menüsüne kuruldu';
+  @override
+  String get desktopInstallFailed => 'Uygulama menüsüne kurulamadı';
+  @override
+  String get desktopUpdate => 'Güncelle';
+  @override
+  String get desktopUninstall => 'Kaldır';
+  @override
+  String get desktopUninstalledDone => 'Uygulama menüsünden kaldırıldı (verilerin duruyor)';
 }
 
 class EnStrings extends AppStrings {
@@ -5224,6 +5275,39 @@ class EnStrings extends AppStrings {
   String burstTarget(String place) => 'Into: $place';
   @override
   String get burstRemoveShot => 'Remove this photo';
+
+  @override
+  String savedToFile(String name) => 'Saved: $name';
+  @override
+  String get saveFileFailed => 'Could not save the file.';
+  @override
+  String get open => 'Open';
+  @override
+  String get copiedToClipboard => 'Copied to clipboard';
+  @override
+  String get burstAddHintDesktop => 'Pick several photos from disk; each photo becomes an item';
+  @override
+  String get visualSearchPicking => 'Choosing a photo…';
+  @override
+  String get desktopSection => 'Desktop';
+  @override
+  String get desktopInstallTitle => 'Install to application menu';
+  @override
+  String get desktopInstallHint => 'Adds Envanter with its icon to your system launcher';
+  @override
+  String get desktopInstalledTitle => 'Installed in application menu';
+  @override
+  String get desktopInstalledHint => 'Update the launcher or remove it from the menu';
+  @override
+  String get desktopInstalledDone => 'Installed to application menu';
+  @override
+  String get desktopInstallFailed => 'Could not install to application menu';
+  @override
+  String get desktopUpdate => 'Update';
+  @override
+  String get desktopUninstall => 'Remove';
+  @override
+  String get desktopUninstalledDone => 'Removed from application menu (your data is kept)';
 }
 
 /// Dosya boyutu ("840 KB", "3,2 MB"); ondalık ayırıcı dile göre.

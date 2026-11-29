@@ -1,9 +1,13 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:sqflite/sqflite.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_common_ffi.dart';
 
 import 'app.dart';
 import 'core/app_paths.dart';
+import 'core/platform_info.dart';
 import 'core/theme.dart';
 import 'data/library.dart';
 import 'services/background.dart';
@@ -13,12 +17,25 @@ import 'sync/clock.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (Platform.isLinux) {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  }
   // Uygulama kapalıyken arka planda açılmış bir iş varsa veritabanını bıraksın.
   await PlatformBridge.waitBackgroundIdle();
-  SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  if (!isDesktopOS) SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   await AppPaths.init();
+  // Linux'ta veritabanları da XDG veri dizininde (sqflite_common_ffi'ın çalışma dizinine
+  // bağlı `.dart_tool/` varsayılanı salt okunur AppImage'da yazamazdı).
+  final String dbDir;
+  if (Platform.isLinux) {
+    dbDir = p.join(AppPaths.rootDir, 'db');
+    Directory(dbDir).createSync(recursive: true);
+  } else {
+    dbDir = await getDatabasesPath();
+  }
   // Bu cihazdaki envanterler ve hangisinin açık olduğu; kişisel ayarlar da orada.
-  final library = await InventoryLibrary.load(rootDir: AppPaths.rootDir, dbDir: await getDatabasesPath());
+  final library = await InventoryLibrary.load(rootDir: AppPaths.rootDir, dbDir: dbDir);
   InventoryLibrary.current = library;
   // Dikey ve yatay (yatayda ayrı düzen); kişi "Ekranı döndür"ü kapattıysa telefonda hep dikey.
   await applyOrientation(rotate: library.global['rotate_screen'] != '0');

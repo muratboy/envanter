@@ -6,12 +6,12 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:share_plus/share_plus.dart';
 
 import '../core/money.dart';
 import '../core/transitions.dart';
 import '../data/library.dart';
 import '../data/node.dart';
+import '../services/export_share.dart';
 import '../services/qr_service.dart';
 import '../state/inventory_store.dart';
 
@@ -442,10 +442,13 @@ class BoxExportService {
   static Future<void> shareValueReport(BuildContext context, {Node? container}) async {
     final store = InventoryScope.read(context);
     final file = await buildValuePdf(store, container: container);
-    await SharePlus.instance.share(ShareParams(
-      files: [XFile(file.path, mimeType: 'application/pdf')],
+    await ExportShare.file(
+      context.mounted ? context : null,
+      file: file,
+      mimeType: 'application/pdf',
       text: '${container == null ? '' : '${store.nameOf(container)} - '}${store.strings.valueReportTitle}',
-    ));
+      deleteTemp: true,
+    );
   }
 
   /// Koli ve içerik dökümünü CSV formatında üretir (Excel için UTF-8 BOM ile).
@@ -568,18 +571,24 @@ class BoxExportService {
 
     if (choice == 'pdf') {
       final file = await buildPdf(store, container);
-      await SharePlus.instance.share(ShareParams(
-        files: [XFile(file.path, mimeType: 'application/pdf')],
+      await ExportShare.file(
+        context.mounted ? context : null,
+        file: file,
+        mimeType: 'application/pdf',
         text: '${store.nameOf(container)} - ${s.boxContentList}',
-      ));
+        deleteTemp: true,
+      );
     } else if (choice == 'value') {
       await shareValueReport(context, container: container);
     } else if (choice == 'csv') {
       final file = await buildCsv(store, container);
-      await SharePlus.instance.share(ShareParams(
-        files: [XFile(file.path, mimeType: 'text/csv')],
+      await ExportShare.file(
+        context.mounted ? context : null,
+        file: file,
+        mimeType: 'text/csv',
         text: '${store.nameOf(container)} - ${s.boxContentList}',
-      ));
+        deleteTemp: true,
+      );
     }
   }
 }

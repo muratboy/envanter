@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/palette.dart';
+import '../core/platform_info.dart';
 import '../core/strings.dart';
 import '../core/theme.dart';
 import '../core/transitions.dart';
@@ -1491,14 +1492,16 @@ class _SideRail extends StatelessWidget {
               onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SearchPage())),
             ),
           ),
-          const SizedBox(height: 12),
-          RoundSlot(
-            child: IconButton(
-              tooltip: s.scanQr,
-              icon: Icon(Icons.qr_code_scanner_rounded, color: tones.ink),
-              onPressed: () => scanQrAndOpen(context, parentId: parentId),
+          if (hasCameraScanner) ...[
+            const SizedBox(height: 12),
+            RoundSlot(
+              child: IconButton(
+                tooltip: s.scanQr,
+                icon: Icon(Icons.qr_code_scanner_rounded, color: tones.ink),
+                onPressed: () => scanQrAndOpen(context, parentId: parentId),
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 12),
           const RoundSlot(child: ViewModeButton()),
           const SizedBox(height: 12),
@@ -1631,13 +1634,14 @@ class _BottomBar extends StatelessWidget {
                                         ),
                                 ),
                                 Container(width: 1, height: 26, color: tones.line),
-                                IconButton(
-                                  tooltip: s.scanQr,
-                                  onPressed: () => scanQrAndOpen(context, parentId: parentId),
-                                  // Çubukta üç düğme var: sıkı dizilir ki arama yazısına yer kalsın.
-                                  style: kDenseIcon,
-                                  icon: Icon(Icons.qr_code_scanner_rounded, color: tones.ink),
-                                ),
+                                if (hasCameraScanner)
+                                  IconButton(
+                                    tooltip: s.scanQr,
+                                    onPressed: () => scanQrAndOpen(context, parentId: parentId),
+                                    // Çubukta üç düğme var: sıkı dizilir ki arama yazısına yer kalsın.
+                                    style: kDenseIcon,
+                                    icon: Icon(Icons.qr_code_scanner_rounded, color: tones.ink),
+                                  ),
                                 // Deste ↔ liste: kalabalık klasörde tek dokunuşla sık satırlar.
                                 const ViewModeButton(dense: true),
                                 // A–Z, son eklenen, tarihi en yakın; "Benim sıram" elle dizilen.
@@ -1985,7 +1989,7 @@ class _NewRecordSheet extends StatelessWidget {
               child: ListTile(
                 leading: const Icon(Icons.burst_mode_outlined),
                 title: Text(s.burstAdd),
-                subtitle: Text(s.burstAddHint),
+                subtitle: Text(hasCameraScanner ? s.burstAddHint : s.burstAddHintDesktop),
                 onTap: () => Navigator.of(context).pop(burst),
               ),
             ),

@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../core/theme.dart';
 import '../data/node.dart';
+import '../services/export_share.dart';
 import '../state/inventory_host.dart';
 import '../state/inventory_store.dart';
 import 'actions.dart';
@@ -241,7 +241,7 @@ class ShoppingPage extends StatelessWidget {
             IconButton(
               tooltip: s.shareList,
               icon: const Icon(Icons.ios_share_rounded),
-              onPressed: () => SharePlus.instance.share(ShareParams(text: textOf(store))),
+              onPressed: () => ExportShare.text(context, text: textOf(store)),
             ),
         ],
       ),

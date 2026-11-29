@@ -1,12 +1,15 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../core/app_paths.dart';
+import '../core/platform_info.dart';
 import '../data/node.dart';
+import 'linux_desktop.dart';
 import 'platform_bridge.dart';
 
 /// Ek seçmenin sonucu: eklenenler ve neden eklenemeyenler.
@@ -127,33 +130,79 @@ class AttachmentService {
     return title.length > 120 ? title.substring(0, 120) : title;
   }
 
-  /// image_picker'ın önbelleğe koyduğu dosyaları `files/` altına taşır.
+  /// Seçilen medya dosyalarını `files/` altına alır.
+  ///
+  /// Android'de `image_picker` önbelleğe kopyaladığı geçici dosyayı döndürür;
+  /// o yüzden önbellekten taşınır (`rename`) ya da silinir. Linux'ta ise
+  /// `image_picker_linux` kullanıcının özgün dosya yolunu döndürdüğü için
+  /// kaynak dosyaya asla dokunulmaz — yalnızca kopyalanır (fotoğraflar küçültülerek).
+  @visibleForTesting
+  static Future<AttachmentPick> adoptPicked(List<XFile> picked, {required String photo, required String video}) =>
+      _adopt(picked, photo: photo, video: video);
+
   static Future<AttachmentPick> _adopt(List<XFile> picked, {required String photo, required String video}) async {
     final added = <Attachment>[];
     final tooLarge = <String>[];
     var failed = 0;
     final now = DateTime.now();
+    final keepSource = isLinuxDesktop;
     for (final x in picked) {
       final source = File(x.path);
       try {
         final ext = p.extension(x.path).toLowerCase().replaceAll(RegExp('[^a-z0-9.]'), '');
-        final mime = x.mimeType ?? mimeOf(x.path) ?? 'application/octet-stream';
+        var mime = x.mimeType ?? mimeOf(x.path) ?? 'application/octet-stream';
         final isVideo = mime.startsWith('video/');
-        final size = await source.length();
+        final isImage = mime.startsWith('image/');
+        var size = await source.length();
         if (size > Attachment.maxBytes) {
           tooLarge.add(isVideo ? video : photo);
-          await source.delete();
+          if (!keepSource) await source.delete();
           continue;
         }
-        final rel = 'files/${_uuid.v4()}${ext.length < 2 || ext.length > 9 ? (isVideo ? '.mp4' : '.jpg') : ext}';
-        final target = File(AppPaths.abs(rel));
+        var rel = 'files/${_uuid.v4()}${ext.length < 2 || ext.length > 9 ? (isVideo ? '.mp4' : '.jpg') : ext}';
+        var target = File(AppPaths.abs(rel));
         await target.parent.create(recursive: true);
-        try {
-          // Aynı diskte: video baştan kopyalanmaz, yalnızca yeri değişir.
-          await source.rename(target.path);
-        } on FileSystemException {
-          await source.copy(target.path);
-          await source.delete();
+        if (keepSource) {
+          // Linux'ta kaynak kullanıcının gerçek dosyasıdır: asla taşıma/silme.
+          var imported = false;
+          if (isImage) {
+            final jpgRel = 'files/${_uuid.v4()}.jpg';
+            final jpgTarget = File(AppPaths.abs(jpgRel));
+            if (await LinuxDesktop.importImage(
+              source.path,
+              jpgTarget.path,
+              max: _photoEdge.round(),
+              quality: _photoQuality,
+            )) {
+              rel = jpgRel;
+              target = jpgTarget;
+              mime = 'image/jpeg';
+              size = await target.length();
+              imported = true;
+            }
+          }
+          if (!imported) {
+            final part = File('${target.path}.part');
+            try {
+              await source.copy(part.path);
+              await part.rename(target.path);
+            } on Object {
+              try {
+                if (await part.exists()) await part.delete();
+              } on Object {
+                // Temizlik hatası önemsiz.
+              }
+              rethrow;
+            }
+          }
+        } else {
+          try {
+            // Aynı diskte: video baştan kopyalanmaz, yalnızca yeri değişir.
+            await source.rename(target.path);
+          } on FileSystemException {
+            await source.copy(target.path);
+            await source.delete();
+          }
         }
         AppPaths.forget(rel);
         added.add(Attachment(

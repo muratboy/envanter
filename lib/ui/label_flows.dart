@@ -5,12 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:share_plus/share_plus.dart';
 
 import '../core/palette.dart';
 import '../core/theme.dart';
 import '../core/transitions.dart';
 import '../data/node.dart';
+import '../services/export_share.dart';
 import '../services/label_sheet.dart';
 import '../services/qr_service.dart';
 import '../state/inventory_store.dart';
@@ -106,10 +106,18 @@ class _LabelSheetPanelState extends State<_LabelSheetPanel> {
     try {
       final name = widget.folder == null ? '' : '_${QrService.safeFileName(store.nameOf(widget.folder!))}';
       final file = await LabelFlows.writePdf(store, nodes, size: _size, fileName: 'envanter_etiketler$name');
-      await SharePlus.instance.share(
-        ShareParams(files: [XFile(file.path, mimeType: 'application/pdf')], text: s.labelsShareText),
+      final done = await ExportShare.file(
+        mounted ? context : null,
+        file: file,
+        mimeType: 'application/pdf',
+        text: s.labelsShareText,
+        deleteTemp: true,
       );
-      if (navigator.mounted) navigator.pop();
+      if (done && navigator.mounted) {
+        navigator.pop();
+      } else if (mounted) {
+        setState(() => _busy = false);
+      }
     } on Object catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(s.labelsFailed('$e'))));
       if (mounted) setState(() => _busy = false);

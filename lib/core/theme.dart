@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'platform_info.dart';
+
 /// Uygulamanın tasarım dili: kağıt, mürekkep ve kiremit. Kartoteks ya da bir
 /// arşiv dolabı hissi; renkli olan kartların kendisi, çerçeve sakin kalır.
 @immutable
@@ -315,7 +317,10 @@ ThemeData buildTheme(Brightness brightness) {
     progressIndicatorTheme: ProgressIndicatorThemeData(color: t.accent),
     expansionTileTheme: ExpansionTileThemeData(iconColor: t.muted, collapsedIconColor: t.muted),
     pageTransitionsTheme: const PageTransitionsTheme(
-      builders: {TargetPlatform.android: FadeForwardsPageTransitionsBuilder()},
+      builders: {
+        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
+      },
     ),
   );
 }
@@ -398,6 +403,7 @@ bool landscapeLayout(BuildContext context) {
 /// algılayıcı" oluyor ve döndürme kilidini yok sayıyordu: kilitli telefonda da
 /// uygulama yan çevrilince dönüyordu.
 Future<void> applyOrientation({required bool rotate}) {
+  if (isDesktopOS) return Future<void>.value();
   final views = WidgetsBinding.instance.platformDispatcher.views;
   final tablet = views.isNotEmpty && views.first.physicalSize.shortestSide / views.first.devicePixelRatio >= 600;
   return SystemChrome.setPreferredOrientations(
