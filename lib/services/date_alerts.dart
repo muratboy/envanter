@@ -13,6 +13,9 @@ enum DateAlertKind {
 
   /// Periyodik bakımın günü.
   service,
+
+  /// Emanetin beklenen iade günü.
+  returnDue,
 }
 
 /// Bir günün bildirimi: o gün uyarılacak eşyalar. Aynı güne düşenler tek
@@ -43,9 +46,13 @@ const warrantyLead = TimeSpan(1, SpanUnit.month);
 ///
 /// [services]: periyodik bakımı olanlar; bakım gününde bir kez haber verilir (gecikince her gün
 /// yinelenmez: "Bugün" şeridinde ve "Tarihi yaklaşanlar"da durur).
+///
+/// [loans]: emanetteki kayıtlar; iade gününde bir kez, bakım gibi (gecikme "Bugün" şeridinde,
+/// "Emanettekiler"de ve "Tarihi yaklaşanlar"da görünür).
 List<DateAlert> planDateAlerts(
   Iterable<Node> items, {
   Iterable<Node> services = const [],
+  Iterable<Node> loans = const [],
   required TimeSpan Function(Node n) warnOf,
   required DateTime now,
   int maxDays = 30,
@@ -71,6 +78,10 @@ List<DateAlert> planDateAlerts(
   for (final n in services) {
     final next = n.nextService;
     if (next != null) add(next, n, DateAlertKind.service, next);
+  }
+  for (final n in loans) {
+    final due = n.returnDueAt;
+    if (n.isBorrowed && due != null) add(due, n, DateAlertKind.returnDue, due);
   }
   final days = byDay.keys.toList()..sort();
   return [for (final d in days.take(maxDays)) DateAlert(d, byDay[d]!)];

@@ -46,6 +46,20 @@ class NodeActions {
     );
   }
 
+  /// "Çoğalt": aynı eşyadan bir tane daha (4 sandalye, 6 kavanoz). Benzer taslak düzenleyicide açılır,
+  /// kaydedilince aslının arkasına eklenir; vazgeçilirse iz bırakmaz (dosyalar paylaşılır, kopyalanmaz).
+  /// "Yalnızca bende" tutulan eşyanın benzeri de öyle başlar: kopya fark edilmeden herkese gitmesin.
+  static Future<Node?> duplicate(BuildContext context, Node node, {Rect? from}) {
+    final store = InventoryScope.read(context);
+    final draft = store.duplicateDraft(node);
+    return Navigator.of(context).push<Node>(
+      ExpandRoute(
+        sourceRect: from ?? rectOf(context),
+        builder: (_) => NodeEditorPage(node: draft, isNew: true, startPrivate: store.isPrivateRoot(node.id)),
+      ),
+    );
+  }
+
   static void showQr(BuildContext context, Node node) {
     showAppSheet(context, (_) => QrSheet(node: node));
   }

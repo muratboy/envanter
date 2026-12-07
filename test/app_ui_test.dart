@@ -16,6 +16,7 @@ import 'package:envanter/services/qr_service.dart';
 import 'package:envanter/state/inventory_store.dart';
 import 'package:envanter/sync/sharing_config.dart';
 import 'package:envanter/sync/sharing_service.dart';
+import 'package:envanter/sync/wire.dart' show Member, RequestSigner;
 import 'package:envanter/ui/actions.dart';
 import 'package:envanter/ui/audit_page.dart';
 import 'package:envanter/ui/burst_add_page.dart';
@@ -64,7 +65,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> boot(WidgetTester tester, {Size size = const Size(411, 860)}) async {
+  /// [sharingConfig]: ortak kullanımın başlangıç ayarı (ör. üye adları); verilmezse yeni, kapalı.
+  Future<void> boot(WidgetTester tester, {Size size = const Size(411, 860), SharingConfig? sharingConfig}) async {
     tester.view.physicalSize = size * 2;
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
@@ -79,7 +81,7 @@ void main() {
       );
       sharing = SharingService(
         target: store,
-        configStore: MemorySharingConfigStore(),
+        configStore: MemorySharingConfigStore()..value = sharingConfig,
         displayName: () => 'Ayşe',
       );
       await sharing.load();
@@ -1072,6 +1074,111 @@ void main() {
     await settleIo(tester);
     expect(store.isPrivate(kutu), isFalse);
     expect(find.byTooltip(s.privateHint), findsNothing);
+  });
+
+  testWidgets('⋯ → Diğer → "Çoğalt": benzeri düzenleyicide açılır, kaydedince aslının arkasına girer', (tester) async {
+    await boot(tester);
+    final (kutu, pil) = await boxWithBattery(tester, inside: true);
+    await tester.runAsync(() async {
+      await store.commit(store.byId(pil)!.copyWith(quantity: 4, serial: 'SN-9'));
+      await store.commit(store.draft(parentId: kutu, kind: NodeKind.item).copyWith(name: 'Şarj aleti'));
+    });
+    await tester.tap(find.text('Kutu'));
+    await settleIo(tester);
+    await tester.tap(find.text('Pil'));
+    await tester.pumpAndSettle();
+    expect(find.text(s.duplicateAction), findsNothing, reason: 'seyrek kullanılır: "Diğer"in altında');
+    await tester.tap(find.text(s.moreActions));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(s.duplicateAction));
+    await tester.pumpAndSettle();
+    expect(find.text(s.newItem), findsOneWidget, reason: 'yeni kayıt olarak açıldı');
+    expect(find.widgetWithText(TextField, 'Pil'), findsOneWidget, reason: 'ad dolu gelir');
+
+    // Vazgeçmek sormaz (taslağa dokunulmadı) ve iz bırakmaz.
+    await tester.tap(find.byTooltip(s.cancel));
+    await tester.pumpAndSettle();
+    expect(find.text(s.discardChangesQuestion), findsNothing);
+    expect(store.childrenOf(kutu).map((n) => n.name), ['Pil', 'Şarj aleti']);
+
+    await tester.tap(find.text('Pil'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(s.moreActions));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(s.duplicateAction));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.check_rounded).first);
+    await settleIo(tester);
+    final level = store.childrenOf(kutu);
+    expect(level.map((n) => n.name), ['Pil', 'Pil', 'Şarj aleti'], reason: 'aslının hemen arkasında');
+    expect((level[1].quantity, level[1].serial), (4, null), reason: 'adet gelir, seri no gelmez');
+    expect(level[1].id, isNot(pil));
+  });
+
+  testWidgets('"Yalnızca bende" tutulan eşyanın benzeri de öyle başlar', (tester) async {
+    await boot(tester);
+    final (_, pil) = await boxWithBattery(tester);
+    await tester.runAsync(() => store.setPrivate(pil, true));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pil'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(s.moreActions));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(s.duplicateAction));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.check_rounded).first);
+    await settleIo(tester);
+    final copy = store.childrenOf(Roots.home).where((n) => n.name == 'Pil' && n.id != pil).single;
+    expect(store.isPrivateRoot(copy.id), isTrue, reason: 'kopya fark edilmeden herkese gitmesin');
+    expect(store.snapshot().nodes.keys, isNot(contains(copy.id)));
+  });
+
+  testWidgets('odakta kaydı en son kimin değiştirdiği: başkası değiştirdiyse adıyla', (tester) async {
+    await boot(
+      tester,
+      sharingConfig: SharingConfig(
+        enabled: false,
+        deviceId: 'ayse',
+        inventoryId: 'ev',
+        inventoryName: 'Ev',
+        ownerDeviceId: 'ayse',
+        key: RequestSigner.newKey(),
+        members: const [Member(deviceId: 'ayse', name: 'Ayşe'), Member(deviceId: 'ali', name: 'Ali')],
+      ),
+    );
+    final (_, pil) = await boxWithBattery(tester);
+    String lineFor(String who) => s.lastChange(who, s.justNow);
+    Future<void> closeFocus() async {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+
+    // Kendi değişikliği, ortak kullanım kapalıyken: tek başına kullanımda her kayıtta "sen" yazmasın.
+    await tester.tap(find.text('Pil'));
+    await tester.pumpAndSettle();
+    expect(find.text(s.edit), findsWidgets, reason: 'odak katmanı açık');
+    expect(find.textContaining('Son değişiklik'), findsNothing);
+    await closeFocus();
+
+    // Ali'nin cihazı değiştirdi (kayıt yazanın kimliğini taşır).
+    await tester.runAsync(() async {
+      store.authorId = 'ali';
+      await store.commit(store.byId(pil)!.copyWith(note: 'AA boy'));
+      store.authorId = 'ayse';
+    });
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pil'));
+    await tester.pumpAndSettle();
+    expect(find.text(lineFor('Ali')), findsOneWidget);
+
+    // "Yalnızca bende" tutulan kayıtta çıkmaz: başkası değiştiremez.
+    await closeFocus();
+    await tester.runAsync(() => store.setPrivate(pil, true));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pil'));
+    await tester.pumpAndSettle();
+    expect(find.text(s.edit), findsWidgets, reason: 'odak katmanı açık');
+    expect(find.text(lineFor('Ali')), findsNothing);
   });
 
   testWidgets('son kullanma yaklaşınca kartta damga, menüde sayı, listede bölüm', (tester) async {

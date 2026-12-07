@@ -23,6 +23,14 @@ String serviceDueText(AppStrings s, DateTime next, [DateTime? today]) {
   return s.daysLeft(d);
 }
 
+/// Emanetin iade günü için: "5 gün kaldı", "iade günü bugün", "iade 3 gün gecikti".
+String returnDueText(AppStrings s, DateTime due, [DateTime? today]) {
+  final d = daysBetween(today ?? DateTime.now(), due);
+  if (d < 0) return s.returnLate(-d);
+  if (d == 0) return s.returnDueToday;
+  return s.daysLeft(d);
+}
+
 /// Gün seçtirir (Android'in takvimi, uygulamanın dilinde). Vazgeçilirse null.
 Future<DateTime?> pickDay(BuildContext context, {DateTime? initial, String? help}) async {
   final now = DateTime.now();

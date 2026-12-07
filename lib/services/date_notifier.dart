@@ -13,8 +13,8 @@ import '../data/library.dart';
 import '../state/inventory_store.dart';
 import 'date_alerts.dart';
 
-/// Son kullanma, garanti ve periyodik bakım için telefon bildirimleri. Uygulama kapalıyken de
-/// gelsin diye alarmlar Android'e önceden verilir; envanter ya da ayar her
+/// Son kullanma, garanti, periyodik bakım ve emanetin iade günü için telefon bildirimleri. Uygulama
+/// kapalıyken de gelsin diye alarmlar Android'e önceden verilir; envanter ya da ayar her
 /// değiştiğinde (biraz bekleyip) yeniden kurulur. Tam zamanlı alarm izni
 /// istenmez: bildirim birkaç dakika geç gelebilir, sabah dokuzda olması yeter.
 class DateNotifier {
@@ -290,6 +290,7 @@ class DateNotifier {
               DateAlertKind.lastDay => s.notifyLastDay,
               DateAlertKind.warranty => s.notifyWarranty(s.formatDate(date)),
               DateAlertKind.service => s.notifyService(n.serviceTask),
+              DateAlertKind.returnDue => s.notifyReturnDue(n.borrowedTo ?? ''),
             },
           ),
     ];

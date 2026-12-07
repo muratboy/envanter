@@ -13,8 +13,9 @@ import 'widgets/focus_overlay.dart';
 import 'widgets/ink_art.dart';
 import 'widgets/paper.dart';
 
-/// Son kullanma tarihi geçen ve yaklaşan eşyalar, bakımı gelenler, altında garantiler ve bakım
-/// takvimi. Sol menüden açılır; menüdeki sayı geçen + yaklaşanlar + bakımı gelenler.
+/// Son kullanma tarihi geçen ve yaklaşan eşyalar, bakımı gelenler, iade günü olan emanetler, altında
+/// garantiler ve bakım takvimi. Sol menüden ve tarih bildiriminden açılır; menüdeki sayı geçen +
+/// yaklaşanlar + bakımı gelenler (emanetlerin kendi satırı var: "Emanettekiler").
 class DatesPage extends StatelessWidget {
   const DatesPage({super.key});
 
@@ -34,6 +35,8 @@ class DatesPage extends StatelessWidget {
       for (final n in store.serviceItems)
         if (!dueIds.contains(n.id)) n,
     ];
+    // İade günü bildirimi buraya açılır: emanet burada da görünmeli, "Geri alındı" ile.
+    final returns = store.returnDueItems;
     final host = LibraryScope.maybeOf(context);
     final otherAlerts = [
       if (host != null)
@@ -41,7 +44,7 @@ class DatesPage extends StatelessWidget {
           if (e.id != host.library.activeId && e.alerts.isNotEmpty) e,
     ];
 
-    Widget tile(Node n, String subtitle, {bool service = false}) => RecordTile(
+    Widget tile(Node n, String subtitle, {bool service = false, bool lending = false}) => RecordTile(
           node: n,
           title: store.nameOf(n),
           subtitle: subtitle,
@@ -58,6 +61,12 @@ class DatesPage extends StatelessWidget {
                   tooltip: s.maintenanceDone,
                   onPressed: () => NodeActions.markMaintained(context, n),
                 ),
+              if (lending)
+                IconButton(
+                  icon: const Icon(Icons.assignment_turned_in_rounded),
+                  tooltip: s.markReturned,
+                  onPressed: () => NodeActions.markReturned(context, n),
+                ),
               IconButton(
                 icon: const Icon(Icons.my_location_rounded),
                 tooltip: s.goToPlace,
@@ -67,7 +76,9 @@ class DatesPage extends StatelessWidget {
           ),
         );
 
-    List<Widget> section(String title, List<Node> nodes, String Function(Node) subtitle, {bool service = false}) => [
+    List<Widget> section(String title, List<Node> nodes, String Function(Node) subtitle,
+            {bool service = false, bool lending = false}) =>
+        [
           Padding(
             padding: const EdgeInsets.only(left: 6, top: 18, bottom: 8),
             child: Text(
@@ -77,7 +88,7 @@ class DatesPage extends StatelessWidget {
           ),
           for (final (i, n) in nodes.indexed) ...[
             if (i > 0) const SizedBox(height: 10),
-            tile(n, subtitle(n), service: service),
+            tile(n, subtitle(n), service: service, lending: lending),
           ],
         ];
 
@@ -98,6 +109,9 @@ class DatesPage extends StatelessWidget {
       ].join(' · ');
     }
 
+    // Kimde olduğu önce: aynı gün birkaç emanet varsa ayırt edilsin.
+    String returnLine(Node n) => '${s.borrowedToStamp(n.borrowedTo!)} · ${returnDueText(s, n.returnDueAt!, today)}';
+
     String warrantyLine(Node n) {
       final end = n.effectiveWarrantyEnd!;
       return daysBetween(today, end) < 0
@@ -114,7 +128,8 @@ class DatesPage extends StatelessWidget {
           onPressed: () => Navigator.of(context).maybePop(),
         ),
       ),
-      body: alerts.isEmpty && warranties.isEmpty && otherAlerts.isEmpty && store.serviceItems.isEmpty
+      body: alerts.isEmpty && warranties.isEmpty && otherAlerts.isEmpty && store.serviceItems.isEmpty &&
+              returns.isEmpty
           ? EmptyState(art: InkArtKind.done, title: s.noDatesSoon, body: s.noDatesSoonHint)
           : ListView(
               padding: readableInsets(context, const EdgeInsets.fromLTRB(16, 0, 16, 32)),
@@ -127,6 +142,7 @@ class DatesPage extends StatelessWidget {
                 if (expired.isNotEmpty) ...section(s.expiredSection, expired, expiryLine),
                 if (soon.isNotEmpty) ...section(s.expiringSection, soon, expiryLine),
                 if (serviceDue.isNotEmpty) ...section(s.serviceDueSection, serviceDue, serviceDueLine, service: true),
+                if (returns.isNotEmpty) ...section(s.returnDueSection, returns, returnLine, lending: true),
                 if (warranties.isNotEmpty) ...section(s.warrantySection, warranties, warrantyLine),
                 if (serviceLater.isNotEmpty)
                   ...section(s.serviceScheduleSection, serviceLater, serviceLaterLine, service: true),

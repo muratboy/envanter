@@ -34,18 +34,21 @@ veriler cihazda saklanır, istenirse yerel ağda paylaşılır.
   açık/koyu tema ve tablet/yatay düzen; sürükle-bırak taşıma, toplu seçim, sık kullanılanlar,
   **Çekmece** (yeri belirsizler) ve **Kayıp** takibi.
 - **Hızlı kayıt ve ekler:** Fotoğraf, simge, renk, not, seri ekleme (kamerayla art arda
-  veya galeriden toplu) ve dosya ekleri (PDF, fotoğraf, video, bağlantı).
+  veya galeriden toplu), eşyayı tek dokunuşla **çoğaltma** ve dosya ekleri (PDF, fotoğraf,
+  video, bağlantı).
 - **Arama, QR ve barkod:** Türkçe harf duyarsız arama, filtreler ve cihaz içi **görüntüyle
   arama**; açık kaynak **zxing-cpp** ile QR ve ürün barkodu okuma, yazdırılabilir A4 QR
   etiketi, koli dökümü (PDF / CSV) ve **sayım / denetim** sihirbazı.
 - **Stok, tarih ve takip:** Adet ve ölçü birimi, farklı son kullanma tarihli paketler,
   raf ömrü, garanti ve bildirimler; **alışveriş listesi** (ana ekran widget'ı ile),
-  **periyodik bakım** ve servis geçmişi, **emanet** takibi ve **değer** dökümü (PDF).
+  **periyodik bakım** ve servis geçmişi, iade günü bildirimli **emanet** takibi ve **değer**
+  dökümü (PDF).
 - **Çoklu envanter ve yedekleme:** Ev, Atölye, Kütüphane gibi ayrı envanterler;
   envanterler arası arama ve aktarma; açık `.zip` dışa/içe aktarma, haftalık otomatik
   yedekleme ve 30 günlük çöp kutusu.
 - **Yerel ağda ortak kullanım:** Aynı Wi-Fi ağında (Android ve Linux arasında) sunucusuz
-  eşitleme; alan bazlı birleştirme, onay akışı, roller ve **"Yalnızca bende"** özel kayıtları.
+  eşitleme; alan bazlı birleştirme, onay akışı, roller, kaydı en son kimin değiştirdiği ve
+  **"Yalnızca bende"** özel kayıtları.
 
 ## Kurulum
 

@@ -698,6 +698,7 @@ abstract class AppStrings {
   String notifyExpiring(String date, int daysLeft);
   String get notifyLastDay;
   String notifyWarranty(String date);
+  String notifyReturnDue(String borrower);
   String notifyManyTitle(int n);
   String get notifySetting;
   String get notifySettingHint;
@@ -839,6 +840,10 @@ abstract class AppStrings {
   String get pendingChannelHint;
   String get pendingNoticeTitle;
 
+  // Çoğaltma ve son değişiklik (odak katmanı)
+  String get duplicateAction;
+  String lastChange(String who, String when);
+
   // Envanterler arası aktarma / kopyalama
   String get transferToOtherInventory;
   String get transferOrCopyTitle;
@@ -945,6 +950,9 @@ abstract class AppStrings {
   String get noBorrowedHint;
   String get overdueSection;
   String get activeBorrowSection;
+  String get returnDueSection;
+  String get returnDueToday;
+  String returnLate(int days);
   String borrowSuccess(String item, String to);
   String returnSuccess(String item);
   String get pickReturnDate;
@@ -2464,9 +2472,10 @@ class TrStrings extends AppStrings {
   @override
   String autoBackupWritten(String folder) => 'Yedek “$folder” klasörüne yazıldı.';
   @override
-  String get notifyChannel => 'Son kullanma, garanti ve bakım';
+  String get notifyChannel => 'Son kullanma, garanti, bakım ve emanet';
   @override
-  String get notifyChannelHint => 'Son kullanma tarihi yaklaşan eşyalar, biten garantiler ve bakım günleri';
+  String get notifyChannelHint =>
+      'Son kullanma tarihi yaklaşan eşyalar, biten garantiler, bakım günleri ve emanetlerin iade günleri';
   @override
   String notifyExpiring(String date, int daysLeft) => 'Son kullanma $date · $daysLeft gün kaldı';
   @override
@@ -2474,13 +2483,15 @@ class TrStrings extends AppStrings {
   @override
   String notifyWarranty(String date) => 'Garanti $date tarihinde bitiyor';
   @override
+  String notifyReturnDue(String borrower) => 'Bugün iade günü · ${locative(borrower)}';
+  @override
   String notifyManyTitle(int n) => '$n eşyanın tarihi yaklaştı';
   @override
   String get notifySetting => 'Telefon bildirimi';
   @override
   String get notifySettingHint =>
-      'Uyarı süresine girince, son gün, garantinin bitmesine bir ay kala ve bakım gününde sabah 9\'da '
-      'bildirim gelir; uygulama kapalıyken de.';
+      'Uyarı süresine girince, son gün, garantinin bitmesine bir ay kala, bakım gününde ve emanetin iade '
+      'gününde sabah 9\'da bildirim gelir; uygulama kapalıyken de.';
   @override
   String get notifyDenied => 'Bildirim izni verilmedi; açmak için dokun.';
   @override
@@ -2732,6 +2743,12 @@ class TrStrings extends AppStrings {
   @override
   String get pendingNoticeTitle => 'Onay bekleyen değişiklikler var';
 
+  // Çoğaltma ve son değişiklik (odak katmanı)
+  @override
+  String get duplicateAction => 'Çoğalt';
+  @override
+  String lastChange(String who, String when) => 'Son değişiklik: $who · $when';
+
   // Envanterler arası aktarma / kopyalama
   @override
   String get transferToOtherInventory => 'Başka envantere aktar';
@@ -2940,6 +2957,12 @@ class TrStrings extends AppStrings {
   String get overdueSection => 'Gecikenler';
   @override
   String get activeBorrowSection => 'Emanette olanlar';
+  @override
+  String get returnDueSection => 'Emanet iadeleri';
+  @override
+  String get returnDueToday => 'iade günü bugün';
+  @override
+  String returnLate(int days) => 'iade $days gün gecikti';
   @override
   String borrowSuccess(String item, String to) => '$item, $to kişisine emanet verildi';
   @override
@@ -4561,9 +4584,10 @@ class EnStrings extends AppStrings {
   @override
   String autoBackupWritten(String folder) => 'Backup written to “$folder”.';
   @override
-  String get notifyChannel => 'Expiry, warranty and maintenance';
+  String get notifyChannel => 'Expiry, warranty, maintenance and lending';
   @override
-  String get notifyChannelHint => 'Items nearing their expiry date, warranties ending and maintenance days';
+  String get notifyChannelHint =>
+      'Items nearing their expiry date, warranties ending, maintenance days and lent items due back';
   @override
   String notifyExpiring(String date, int daysLeft) =>
       'Expires $date · ${daysLeft == 1 ? '1 day' : '$daysLeft days'} left';
@@ -4572,13 +4596,15 @@ class EnStrings extends AppStrings {
   @override
   String notifyWarranty(String date) => 'Warranty ends on $date';
   @override
+  String notifyReturnDue(String borrower) => 'Due back today · with $borrower';
+  @override
   String notifyManyTitle(int n) => '$n items have dates coming up';
   @override
   String get notifySetting => 'Phone notification';
   @override
   String get notifySettingHint =>
-      'At 9 am when the warning period starts, on the last day, a month before a warranty ends and on '
-      'maintenance days; even when the app is closed.';
+      'At 9 am when the warning period starts, on the last day, a month before a warranty ends, on '
+      'maintenance days and when a lent item is due back; even when the app is closed.';
   @override
   String get notifyDenied => 'Notification permission denied; tap to allow.';
   @override
@@ -4832,6 +4858,12 @@ class EnStrings extends AppStrings {
   @override
   String get pendingNoticeTitle => 'Changes are waiting for approval';
 
+  // Çoğaltma ve son değişiklik (odak katmanı)
+  @override
+  String get duplicateAction => 'Duplicate';
+  @override
+  String lastChange(String who, String when) => 'Last change: $who · $when';
+
   // Envanterler arası aktarma / kopyalama
   @override
   String get transferToOtherInventory => 'Transfer to other inventory';
@@ -5039,6 +5071,12 @@ class EnStrings extends AppStrings {
   String get overdueSection => 'Overdue';
   @override
   String get activeBorrowSection => 'Currently lent';
+  @override
+  String get returnDueSection => 'Returns due';
+  @override
+  String get returnDueToday => 'due back today';
+  @override
+  String returnLate(int days) => days == 1 ? '1 day overdue' : '$days days overdue';
   @override
   String borrowSuccess(String item, String to) => '$item lent to $to';
   @override

@@ -604,4 +604,98 @@ void main() {
       expect(reopened.childrenOf(kutu.id).map(reopened.nameOf), ['Adsız 1', 'Adsız 2', 'Pense', 'Adsız 3']);
     });
   });
+
+  group('çoğaltma', () {
+    test('benzeri aslının hemen arkasında, aynı alanlarla; o tek nesneye ait olanlar gelmez', () async {
+      final kutu = await add(Roots.home, NodeKind.container, 'Kutu');
+      final sandalye = (await add(kutu.id, NodeKind.item, 'Sandalye')).copyWith(
+        note: 'Mutfaktaki takım',
+        icon: 'chair',
+        quantity: 1,
+        unit: 'adet',
+        barcode: '4006381333931',
+        price: '1250.00 TRY',
+        serial: 'SN-1',
+        purchasedAt: DateTime(2026, 1, 5),
+        warranty: '2y',
+        borrowedTo: 'Ahmet',
+        borrowedAt: DateTime(2026, 11, 1),
+        returnDueAt: DateTime(2026, 12, 20),
+        wantedAt: DateTime(2026, 11, 2),
+        serviceEvery: '1y',
+        servicedAt: DateTime(2026, 2, 1),
+        serviceLog: [ServiceEntry(DateTime(2026, 2, 1))],
+      );
+      await store.commit(sandalye);
+      final masa = await add(kutu.id, NodeKind.item, 'Masa');
+
+      final copy = store.duplicateDraft(store.byId(sandalye.id)!);
+      expect(copy.id, isNot(sandalye.id));
+      expect(store.byId(copy.id), isNull, reason: 'kaydedilene dek taslak');
+      expect(
+        (copy.name, copy.parentId, copy.note, copy.icon, copy.quantity, copy.unit, copy.barcode, copy.price),
+        ('Sandalye', kutu.id, 'Mutfaktaki takım', 'chair', 1, 'adet', '4006381333931', '1250.00 TRY'),
+      );
+      expect(
+        (copy.purchasedAt, copy.warranty, copy.serviceEvery, copy.servicedAt),
+        (DateTime(2026, 1, 5), '2y', '1y', DateTime(2026, 2, 1)),
+      );
+      expect(copy.serial, isNull, reason: 'seri no o nesnenin');
+      expect((copy.isBorrowed, copy.returnDueAt, copy.isWanted), (false, null, false));
+      expect(copy.serviceLog, isEmpty, reason: 'bakım geçmişi o nesnenin');
+
+      await store.commit(copy);
+      expect(store.childrenOf(kutu.id).map((n) => n.id), [sandalye.id, copy.id, masa.id], reason: 'aslının arkasında');
+      final saved = store.byId(copy.id)!;
+      expect(saved.updatedBy, store.authorId);
+      expect(saved.fieldTimes, isNotEmpty, reason: 'yeni kayıt gibi damgalı');
+      // Sonuncunun benzeri sona.
+      final last = store.duplicateDraft(store.byId(masa.id)!);
+      expect(last.sortIndex, greaterThan(masa.sortIndex));
+    });
+
+    test('"Adsız N" yeni numara alır; kayıp eşyanın benzeri çekmeceye girer', () async {
+      final adsiz = await add(Roots.home, NodeKind.item);
+      expect(adsiz.name, 'Adsız 1');
+      final copy = store.duplicateDraft(adsiz);
+      expect(copy.name, isEmpty);
+      await store.commit(copy);
+      expect(store.byId(copy.id)!.name, 'Adsız 2');
+
+      final anahtar = await add(Roots.home, NodeKind.item, 'Anahtar');
+      expect(await store.markLost(anahtar.id), isTrue);
+      final benzeri = store.duplicateDraft(store.byId(anahtar.id)!);
+      expect((benzeri.isLost, benzeri.inDrawer, benzeri.parentId), (false, true, null));
+      await store.commit(benzeri);
+      expect(store.childrenOf(Roots.drawer).map((n) => n.id), [benzeri.id]);
+    });
+
+    test('fotoğraf ve ek paylaşılır, kopyalanmaz: asıl tamamen silinince dosyalar benzerinde kalır', () async {
+      const photo = 'images/cogalt-sandalye.jpg';
+      const doc = 'files/cogalt-kilavuz.pdf';
+      for (final rel in [photo, doc]) {
+        File(AppPaths.abs(rel))
+          ..createSync(recursive: true)
+          ..writeAsBytesSync([1, 2, 3]);
+        AppPaths.forget(rel);
+      }
+      final asil = (await add(Roots.home, NodeKind.item, 'Sandalye')).copyWith(
+        imagePath: photo,
+        attachments: [Attachment(id: 'k', name: 'Kılavuz', addedAt: DateTime(2026, 12, 1), file: doc, size: 3)],
+      );
+      await store.commit(asil);
+      final copy = store.duplicateDraft(store.byId(asil.id)!);
+      expect((copy.imagePath, copy.attachments.single.file), (photo, doc));
+      await store.commit(copy);
+
+      await store.moveToTrash(asil.id);
+      await store.deleteForever(asil.id, now: true);
+      expect(File(AppPaths.abs(photo)).existsSync(), isTrue, reason: 'benzeri hâlâ kullanıyor');
+      expect(File(AppPaths.abs(doc)).existsSync(), isTrue);
+      await store.moveToTrash(copy.id);
+      await store.deleteForever(copy.id, now: true);
+      expect(File(AppPaths.abs(photo)).existsSync(), isFalse, reason: 'artık kimse kullanmıyor');
+      expect(File(AppPaths.abs(doc)).existsSync(), isFalse);
+    });
+  });
 }

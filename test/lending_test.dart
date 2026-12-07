@@ -3,10 +3,14 @@ import 'dart:io';
 import 'package:envanter/core/app_paths.dart';
 import 'package:envanter/core/strings.dart';
 import 'package:envanter/core/theme.dart';
+import 'package:envanter/core/time_span.dart';
 import 'package:envanter/data/database.dart';
 import 'package:envanter/data/node.dart';
+import 'package:envanter/services/date_alerts.dart';
+import 'package:envanter/services/date_notifier.dart';
 import 'package:envanter/state/inventory_store.dart';
 import 'package:envanter/sync/wire.dart';
+import 'package:envanter/ui/dates_page.dart';
 import 'package:envanter/ui/lending_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -123,6 +127,61 @@ void main() {
       // Emanet alanları 23'ten beri var; sonraki sürümler (24: fiyat, seri no) de taşır.
       expect(kDataVersion, greaterThanOrEqualTo(23));
     });
+
+    test('iade günü bildirimi: o gün bir kez; geçmiş an ve geri alınan planlanmaz', () {
+      final lent = Node(
+        id: 'matkap',
+        parentId: null,
+        kind: NodeKind.item,
+        name: 'Matkap',
+        color: 0,
+        sortIndex: 0,
+        createdAt: DateTime(2026, 12, 1),
+        updatedAt: DateTime(2026, 12, 1),
+        borrowedTo: 'Ahmet',
+        borrowedAt: DateTime(2026, 12, 1),
+        returnDueAt: DateTime(2026, 12, 10),
+      );
+      TimeSpan warnOf(Node _) => const TimeSpan(7, SpanUnit.day);
+      final plan = planDateAlerts(const [], loans: [lent], warnOf: warnOf, now: DateTime(2026, 12, 4));
+      expect(plan.map((a) => a.day), [DateTime(2026, 12, 10)], reason: 'önceden uyarı yok, yalnızca iade günü');
+      expect(plan.single.items.single.$2, DateAlertKind.returnDue);
+      expect(planDateAlerts(const [], loans: [lent], warnOf: warnOf, now: DateTime(2026, 12, 10, 10)), isEmpty,
+          reason: 'saat dokuzu geçti; gecikince her gün yinelenmez');
+      expect(planDateAlerts(const [], loans: [lent.copyWith(clearBorrow: true)], warnOf: warnOf, now: DateTime(2026, 12, 4)),
+          isEmpty);
+    });
+
+    test('mağazanın planı: iade günü olan emanetler, kimde olduğuyla', () async {
+      await AppDatabase.instance.openForTest(inMemory: true);
+      final store = InventoryStore();
+      await store.init();
+      await store.updateSettings(store.settings.copyWith(language: AppLanguage.turkish));
+      final now = DateTime.now();
+      DateTime inDays(int n) => DateTime(now.year, now.month, now.day + n);
+      Node lent(String name, String to, DateTime? due) =>
+          store.draft(parentId: Roots.home, kind: NodeKind.item).copyWith(
+                name: name,
+                borrowedTo: to,
+                borrowedAt: now,
+                returnDueAt: due,
+              );
+      final later = lent('Matkap', 'Ahmet', inDays(5));
+      final sooner = lent('Merdiven', 'Ayşe', inDays(3));
+      await store.commit(later);
+      await store.commit(sooner);
+      await store.commit(lent('Testere', 'Can', null));
+
+      expect(store.returnDueItems.map((n) => n.name), ['Merdiven', 'Matkap'], reason: 'tarihsiz emanet yok, yakın önce');
+      expect([for (final r in DateNotifier.snapshot(store, now: now)) (r.name, r.line)], [
+        ('Merdiven', "Bugün iade günü · Ayşe'de"),
+        ('Matkap', "Bugün iade günü · Ahmet'te"),
+      ]);
+
+      // Geri alınan emanet plandan düşer.
+      await store.commit(store.byId(sooner.id)!.copyWith(clearBorrow: true));
+      expect([for (final r in DateNotifier.snapshot(store, now: now)) r.name], ['Matkap']);
+    });
   });
 
   group('LendingPage ve UI Entegrasyonu', () {
@@ -199,6 +258,60 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(store.borrowedItems, hasLength(1));
+    });
+
+    testWidgets('Tarihi yaklaşanlar: iade günü olan emanet gecikmesiyle görünür, oradan geri alınır', (tester) async {
+      late InventoryStore store;
+      await tester.runAsync(() async {
+        await AppDatabase.instance.openForTest(inMemory: true);
+        store = InventoryStore();
+        await store.init();
+        await store.updateSettings(store.settings.copyWith(language: AppLanguage.turkish));
+        final now = DateTime.now();
+        await store.commit(store.draft(parentId: Roots.home, kind: NodeKind.item).copyWith(
+              name: 'Hilti Kırıcı',
+              borrowedTo: 'Murat',
+              borrowedAt: now.subtract(const Duration(days: 15)),
+              returnDueAt: DateTime(now.year, now.month, now.day - 3),
+            ));
+        await store.commit(store.draft(parentId: Roots.home, kind: NodeKind.item).copyWith(
+              name: 'Kaynak Makinesi',
+              borrowedTo: 'Hasan',
+              borrowedAt: now,
+            ));
+      });
+
+      // Bildirime dokununca bu sayfa açılır: emanetten başka tarihli bir şey olmasa da boş görünmemeli.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildTheme(Brightness.light),
+          home: InventoryScope(store: store, child: const DatesPage()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final s = store.strings;
+      expect(find.text(s.noDatesSoonHint), findsNothing);
+      expect(find.text(s.upper(s.returnDueSection)), findsOneWidget);
+      expect(find.text('Hilti Kırıcı'), findsOneWidget);
+      expect(find.text("Murat'ta · iade 3 gün gecikti"), findsOneWidget);
+      expect(find.text('Kaynak Makinesi'), findsNothing, reason: 'iade tarihi verilmemiş');
+
+      await tester.runAsync(() async {
+        await tester.tap(find.byTooltip(s.markReturned));
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      });
+      await tester.pumpAndSettle();
+      expect(store.borrowedItems.map((n) => n.name), ['Kaynak Makinesi']);
+      expect(find.text(s.upper(s.returnDueSection)), findsNothing);
+    });
+
+    test('iade günü metinleri', () {
+      const tr = TrStrings();
+      const en = EnStrings();
+      expect(tr.returnLate(2), 'iade 2 gün gecikti');
+      expect(tr.notifyReturnDue('Murat'), "Bugün iade günü · Murat'ta");
+      expect(en.returnLate(1), '1 day overdue');
+      expect(en.notifyReturnDue('Murat'), 'Due back today · with Murat');
     });
   });
 }

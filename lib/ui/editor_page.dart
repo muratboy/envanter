@@ -40,10 +40,13 @@ enum _Section { quantity, shopping, dates, value, service, attachments, more }
 /// Kart buyuyerek edit moduna gecer. Tik'e basilana kadar hicbir sey
 /// diske yazilmaz; yeni kayıtlar vazgecilirse iz bırakmaz.
 class NodeEditorPage extends StatefulWidget {
-  const NodeEditorPage({super.key, required this.node, required this.isNew});
+  const NodeEditorPage({super.key, required this.node, required this.isNew, this.startPrivate});
 
   final Node node;
   final bool isNew;
+
+  /// "Yalnızca bende" işaretinin başlangıcı (çoğaltılan eşyanınki); null: kaydın kendisininki.
+  final bool? startPrivate;
 
   @override
   State<NodeEditorPage> createState() => _NodeEditorPageState();
@@ -53,7 +56,9 @@ class _NodeEditorPageState extends State<NodeEditorPage> {
   late Node _draft = widget.node;
 
   /// "Yalnızca bende" işareti; kaydedince yazılır.
-  late bool _private = InventoryScope.read(context).isPrivateRoot(widget.node.id);
+  late final bool _privateAtOpen =
+      widget.startPrivate ?? InventoryScope.read(context).isPrivateRoot(widget.node.id);
+  late bool _private = _privateAtOpen;
   late final TextEditingController _nameCtrl =
       TextEditingController(text: widget.isNew && widget.node.isContainer ? '' : widget.node.name);
   late final String? _originalImage = widget.node.imagePath;
@@ -1182,7 +1187,7 @@ class _NodeEditorPageState extends State<NodeEditorPage> {
     if (!sameField(_draft, widget.node, NodeField.full) || !sameField(_draft, widget.node, NodeField.managers)) {
       return true;
     }
-    if (_private != InventoryScope.read(context).isPrivateRoot(widget.node.id)) return true;
+    if (_private != _privateAtOpen) return true;
     return false;
   }
 

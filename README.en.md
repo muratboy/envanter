@@ -34,19 +34,21 @@ data stays on your device and can optionally sync over local Wi-Fi.
   light/dark themes and tablet/landscape layouts; drag-and-drop moving, bulk selection,
   favorites, a **Drawer** for unplaced items, and **Lost** tracking.
 - **Fast entry & attachments:** Photos, icons, colors, notes, batch **Add a series**
-  (continuous camera capture or multi-photo import), and file attachments (PDFs, photos,
-  videos, links).
+  (continuous camera capture or multi-photo import), one-tap **Duplicate**, and file
+  attachments (PDFs, photos, videos, links).
 - **Search, QR & barcodes:** Diacritic-insensitive search, filters, and on-device
   **Search by photo**; open-source **zxing-cpp** QR and product barcode scanning, printable
   A4 QR label sheets, box contents export (PDF / CSV), and an **Audit / count** wizard.
 - **Stock, dates & tracking:** Quantities and units, multi-expiry lots (FEFO), shelf life,
   warranty tracking, and reminders; **Shopping list** (with home-screen widget),
-  **Maintenance** cycles and history, **Lent & Borrowed** tracking, and **Value** reports (PDF).
+  **Maintenance** cycles and history, **Lent & Borrowed** tracking with return-day reminders,
+  and **Value** reports (PDF).
 - **Multiple inventories & backups:** Separate inventories (Home, Workshop, Library…),
   cross-inventory search and transfer, open `.zip` export/import (merge-based), weekly
   automatic backups, and a 30-day trash.
 - **Local network sharing:** Serverless sync over the same Wi-Fi (between Android and Linux)
-  with field-level merging, approval review, roles, and **Only on this device** private records.
+  with field-level merging, approval review, roles, who last changed a record, and **Only on
+  this device** private records.
 
 ## Installation
 

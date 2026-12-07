@@ -824,6 +824,65 @@ class InventoryStore extends ChangeNotifier implements SyncTarget {
     );
   }
 
+  /// "Çoğalt": [original] eşyanın benzeri için kaydedilmemiş taslak (düzenleyicide açılır, [commit]
+  /// edilince eklenir). Destede hemen arkasında durur, alanları aynıdır; yalnızca o tek nesneye ait
+  /// olanlar gelmez: seri no, emanet, kayıp ve "Ayşe'de" işareti, alışveriş listesindeki durumu, bakım
+  /// geçmişi. Kayıp eşyanın benzeri çekmeceye girir (yeri bilinmiyor); "Adsız N" yeni numara alır.
+  ///
+  /// Fotoğraf ve ek dosyaları kopyalanmaz, iki kayıt aynı dosyayı gösterir: dosya ancak hiçbir kayıt
+  /// kullanmayınca silinir ([_discardUnused]; düzenleyici de yalnızca kendi oturumunda eklenen dosyayı
+  /// kendisi siler), ağ ve yedek dosyayı yoluna göre bir kez taşır. 500 MB'lık bir video iki kez yer
+  /// kaplamasın.
+  Node duplicateDraft(Node original) {
+    final bucket = original.isLost ? Roots.drawer : bucketKey(original);
+    final base = draft(parentId: bucket, kind: original.kind);
+    final siblings = childrenOf(bucket);
+    final at = siblings.indexWhere((n) => n.id == original.id);
+    // Sıra numarası ondalıklı: arkasındakiyle arasına girer.
+    final sortIndex = at < 0
+        ? base.sortIndex
+        : at + 1 < siblings.length
+        ? (original.sortIndex + siblings[at + 1].sortIndex) / 2
+        : original.sortIndex + 1;
+    final unnamed = RegExp('^${RegExp.escape(strings.unnamed)} \\d+\$').hasMatch(original.trimmedName);
+    return Node(
+      id: base.id,
+      parentId: base.parentId,
+      kind: original.kind,
+      name: unnamed ? '' : original.name,
+      color: original.color,
+      sortIndex: sortIndex,
+      createdAt: base.createdAt,
+      updatedAt: base.updatedAt,
+      inDrawer: base.inDrawer,
+      imagePath: original.imagePath,
+      imageSig: original.imageSig,
+      lat: original.lat,
+      lng: original.lng,
+      locationLabel: original.locationLabel,
+      note: original.note,
+      icon: original.icon,
+      quantity: original.quantity,
+      unit: original.unit,
+      lots: original.lots,
+      minQuantity: original.minQuantity,
+      autoShop: original.autoShop,
+      purchasedAt: original.purchasedAt,
+      expiresAt: original.expiresAt,
+      shelfLife: original.shelfLife,
+      warrantyEndsAt: original.warrantyEndsAt,
+      warranty: original.warranty,
+      expiryWarn: original.expiryWarn,
+      attachments: original.attachments,
+      barcode: original.barcode,
+      price: original.price,
+      serviceEvery: original.serviceEvery,
+      serviceTask: original.serviceTask,
+      // Son bakım günü plan sayılır (birlikte bakılan iki klima); geçmişin satırları o nesnenin.
+      servicedAt: original.servicedAt,
+    );
+  }
+
   Future<void> commit(Node node) async {
     final now = SyncClock.now();
     var saved = node.copyWith(updatedAt: now, updatedBy: authorId);
@@ -2423,6 +2482,13 @@ class InventoryStore extends ChangeNotifier implements SyncTarget {
   List<Node> get overdueBorrowedItems =>
       _byId.values.where((n) => isLive(n) && n.isBorrowOverdue).toList();
 
+  /// İade tarihi verilmiş emanetler, en yakın tarih önce (gecikenler başta): iade günü
+  /// bildirimi ve "Tarihi yaklaşanlar".
+  List<Node> get returnDueItems => [
+        for (final n in borrowedItems)
+          if (n.returnDueAt != null) n,
+      ]..sort((a, b) => a.returnDueAt!.compareTo(b.returnDueAt!));
+
   bool get hasOverdueBorrow => overdueBorrowedItems.isNotEmpty;
 
   /// Daha önce girilmiş ödünç alan kişi adları (hızlı seçim çipleri için).
@@ -2529,13 +2595,15 @@ class InventoryStore extends ChangeNotifier implements SyncTarget {
     ));
   }
 
-  /// Telefon bildirimlerinin planı: çöpte ya da tükenmiş olmayan eşyalar.
+  /// Telefon bildirimlerinin planı: çöpte ya da tükenmiş olmayan eşyalar, bakımlar ve
+  /// emanetlerin iade günleri.
   List<DateAlert> dateAlerts(DateTime now, {int maxDays = 30}) => planDateAlerts(
         [
           for (final n in _byId.values)
             if (!n.isContainer && n.quantity != 0 && n.hasDates && isLive(n)) n,
         ],
         services: serviceItems,
+        loans: returnDueItems,
         warnOf: warnSpanOf,
         now: now,
         maxDays: maxDays,

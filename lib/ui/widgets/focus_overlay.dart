@@ -9,6 +9,7 @@ import '../../state/inventory_store.dart';
 import '../actions.dart';
 import '../container_screen.dart';
 import '../search_page.dart';
+import '../sharing/sharing_flows.dart';
 import '../sharing/sharing_scope.dart';
 import '../shell.dart';
 import 'attachments.dart';
@@ -19,7 +20,7 @@ import '../../services/box_export.dart';
 import '../../state/inventory_host.dart';
 import 'transfer_dialog.dart';
 
-enum _FocusAction { qr, edit, move, trash, notThere, found, full, favorite, select, private, shopping, discard, openContainer, reveal, maintenance, transfer, exportContent, borrow }
+enum _FocusAction { qr, edit, move, trash, notThere, found, full, favorite, select, private, shopping, discard, openContainer, reveal, maintenance, transfer, exportContent, borrow, duplicate }
 
 /// Uzun basınca kart öne çıkar: sag ustte kalem, sag altta kirmizi çöp
 /// kutusu, ayrica QR ve ağaçta yer degistirme.
@@ -100,6 +101,8 @@ Future<void> showNodeFocus(BuildContext context, Node node) async {
       await BoxExportService.showExportSheet(context, fresh);
     case _FocusAction.borrow:
       await NodeActions.promptBorrow(context, fresh);
+    case _FocusAction.duplicate:
+      await NodeActions.duplicate(context, fresh);
   }
 }
 
@@ -228,6 +231,11 @@ class _FocusLayerState extends State<_FocusLayer> {
                         const SizedBox(height: 10),
                       ] else
                         const SizedBox(height: 14),
+                      // Ortak kullanımda kaydı en son kim, ne zaman değiştirdi.
+                      if (_LastChange.textOf(context, store, node) case final line?) ...[
+                        _LastChange(text: line),
+                        const SizedBox(height: 10),
+                      ],
                       // En sık dört eylem kartın hemen altında, yan yana: menü alt
                       // alta 7–8 satırdı, en çok kullanılan da en az kullanılan da aynı
                       // boydaydı. Uzun adları ipucunda (basılı tutunca) durur.
@@ -354,6 +362,13 @@ class _FocusLayerState extends State<_FocusLayer> {
                                 onTap: () => setState(() => _more = true),
                               )
                             else ...[
+                              // Aynı eşyadan bir tane daha: benzeri düzenleyicide açılır.
+                              if (!node.isContainer)
+                                _Action(
+                                  icon: Icons.control_point_duplicate_rounded,
+                                  label: s.duplicateAction,
+                                  onTap: () => close(_FocusAction.duplicate),
+                                ),
                               if (!node.isContainer && !node.isBorrowed)
                                 _Action(
                                   icon: Icons.front_hand_rounded,
@@ -422,6 +437,45 @@ class _FocusLayerState extends State<_FocusLayer> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Kaydı en son kimin, ne zaman değiştirdiği: "Son değişiklik: Ali · 2 gün önce". Ortak kullanımda
+/// "matkabı kim taşıdı?" sorusunun cevabı; kayıt bunu zaten taşıyordu ([Node.updatedBy]), görünmüyordu.
+class _LastChange extends StatelessWidget {
+  const _LastChange({required this.text});
+
+  final String text;
+
+  /// Gösterilecek satır ya da null. Tek başına kullanılan envanterde her kayıtta "sen" yazardı: yalnızca
+  /// ortak kullanım açıkken ya da kaydı başka bir cihaz değiştirdiyse. "Yalnızca bende" tutulan kayıtta
+  /// çıkmaz (başkası değiştiremez).
+  static String? textOf(BuildContext context, InventoryStore store, Node node) {
+    final by = node.updatedBy;
+    if (by == null || store.isPrivate(node.id)) return null;
+    final sharing = SharingScope.maybeOf(context);
+    final mine = by == store.authorId;
+    if (mine && !(sharing?.enabled ?? false)) return null;
+    final s = store.strings;
+    final who = mine ? s.you : (sharing?.memberName(by) ?? s.someone);
+    return s.lastChange(who, SharingFlows.ago(context, node.updatedAt));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tones = Tones.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(
+        children: [
+          Icon(Icons.history_rounded, size: 16, color: tones.muted),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(text, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tones.muted)),
+          ),
+        ],
       ),
     );
   }
