@@ -52,14 +52,18 @@ veriler cihazda saklanır, istenirse yerel ağda paylaşılır.
 
 ## Kurulum
 
+APK ve AppImage dosyaları deponun **Releases** sayfasındadır; `SHA256SUMS.txt` ile doğrulanabilir.
+
 ### Android
 
+- Tek dosya (`Envanter-<sürüm>.apk`), her telefon ve tablette çalışır.
 - Android 7.0 ve üstü (`minSdk 24`).
 - Google Play Hizmetleri veya kapalı kaynak kütüphane gerektirmez.
 
 ### Linux (AppImage)
 
-x86_64 Linux dağıtımlarında tek dosyalık AppImage olarak doğrudan çalışır:
+x86_64 Linux dağıtımlarında (glibc 2.34 ve üstü: Ubuntu 22.04, Debian 12, Fedora 35 ve sonrası)
+tek dosyalık AppImage olarak doğrudan çalışır:
 
 ```bash
 chmod +x Envanter-*-x86_64.AppImage
@@ -89,9 +93,10 @@ Flutter SDK kuruluysa:
 ```bash
 flutter pub get
 flutter test
-flutter build apk --release          # Android APK
+flutter build apk --release          # Android APK (android/key.properties yoksa imzasız)
 flutter build linux --release        # Linux masaüstü
 ./tool/build_appimage.sh             # Linux AppImage
+./tool/build_release.sh              # yayın dosyaları (dist/release-<sürüm>/)
 ```
 
 ## Lisans

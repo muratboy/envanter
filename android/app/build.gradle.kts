@@ -34,10 +34,9 @@ android {
         versionName = flutter.versionName
     }
 
-    // Yayın imzası android/key.properties ve android/keystore/ içinde; ilk
-    // dağıtılan APK'ların anahtarının aynısı (bilgisayarın hata ayıklama
-    // anahtarına bağlı kalmasın). Dosya yoksa (başka bir makinede) eskisi gibi
-    // hata ayıklama anahtarı kullanılır; o APK kurulu uygulamanın üstüne kurulamaz.
+    // Yayın imzası android/key.properties ve android/keystore/ içinde (git dışı). Dosya yoksa (başka bir
+    // makinede) yayın APK'sı imzasız çıkar; hata ayıklama anahtarına düşülmez: öyle imzalanan APK
+    // yayınlanmamalı, yayın sürümünün üstüne de kurulamaz.
     val keyProps = Properties().apply {
         val file = rootProject.file("key.properties")
         if (file.exists()) file.inputStream().use { load(it) }
@@ -55,7 +54,7 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -68,6 +67,14 @@ android {
         jniLibs {
             useLegacyPackaging = true
         }
+    }
+
+    // Gradle, bağımlılıkların listesini Google'ın anahtarıyla şifreleyip APK'nın imza bloğuna koyuyor;
+    // yalnızca Play Store okuyabiliyor. F-Droid içeriği doğrulanamayan bu bloğu istemiyor; yayınlanan
+    // APK'yı F-Droid'in kendi derlemesiyle karşılaştırırken de fazlalık olurdu.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
     }
 }
 

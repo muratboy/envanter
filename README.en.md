@@ -52,14 +52,18 @@ data stays on your device and can optionally sync over local Wi-Fi.
 
 ## Installation
 
+APK and AppImage files are on the repository's **Releases** page; verify them with `SHA256SUMS.txt`.
+
 ### Android
 
+- A single file (`Envanter-<version>.apk`) for every phone and tablet.
 - Android 7.0 or higher (`minSdk 24`).
 - No Google Play Services or proprietary libraries required.
 
 ### Linux (AppImage)
 
-Runs directly on x86_64 Linux distributions as a single AppImage file:
+Runs directly on x86_64 Linux distributions (glibc 2.34 or newer: Ubuntu 22.04, Debian 12, Fedora 35
+and later) as a single AppImage file:
 
 ```bash
 chmod +x Envanter-*-x86_64.AppImage
@@ -89,9 +93,10 @@ With the Flutter SDK installed:
 ```bash
 flutter pub get
 flutter test
-flutter build apk --release          # Android APK
+flutter build apk --release          # Android APK (unsigned without android/key.properties)
 flutter build linux --release        # Linux desktop
 ./tool/build_appimage.sh             # Linux AppImage
+./tool/build_release.sh              # Release files (dist/release-<version>/)
 ```
 
 ## License
