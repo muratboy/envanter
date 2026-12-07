@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -98,6 +99,7 @@ class SharingService extends ChangeNotifier {
     this.resyncAfter = const Duration(seconds: 20),
     this.clock = SyncClock.now,
     this.clockTrusted = _clockTrusted,
+    this.serverPort = LanDiscovery.defaultPort,
   }) : discovery = discovery ?? LanDiscovery();
 
   static bool _clockTrusted() => SyncClock.trusted;
@@ -121,6 +123,17 @@ class SharingService extends ChangeNotifier {
   final DateTime Function() clock;
   final bool Function() clockTrusted;
 
+  /// Sunucunun önce denediği TCP kapısı: bulmanın UDP kapısıyla aynı sayı, Linux'ta güvenlik duvarına
+  /// tek kural yeter ("47810'a izin ver"). Rastgele kapıyla her açılışta başka bir kapı dinleniyordu,
+  /// gelen bağlantıları düşüren duvarda telefon masaüstüne hiç bağlanamıyordu ve kalıcı bir izin de
+  /// yazılamıyordu. Kapı doluysa (başka bir program, aynı makinede ikinci bir servis) rastgele kapıya
+  /// düşülür; duyuru gerçek kapıyı taşır. 0: hep rastgele.
+  final int serverPort;
+
+  /// Sunucunun o an dinlediği kapı (kapalıyken 0).
+  @visibleForTesting
+  int get httpPort => _server?.port ?? 0;
+
   late SharingConfig _config;
   SharingConfig get config => _config;
 
@@ -141,10 +154,54 @@ class SharingService extends ChangeNotifier {
 
   SyncFailure? failureWith(String deviceId) => _failures[deviceId];
 
+  /// Bize her turda doğrudan soran üyeler (cihazları kendisi yoklayan masaüstü) ve bizim ulaşamadığımız
+  /// üyeler (bağlantı kurulamadı), ikisi de ne zaman olduğuyla. İkisi birden tazeyse karşı gelen
+  /// bağlantıları kesiyordur (güvenlik duvarlı masaüstü): ona istek atılmaz, hata da gösterilmez;
+  /// eşitlemeyi o başlatır, eklerini de o gönderir ([_wantedFiles]). Bize durum itmek yetmez: ağdan yeni
+  /// ayrılan sıradan bir telefon da az önce itmiş olabilir, gerçek bağlantı hatası gizlenirdi. Sorular
+  /// cihaz kapanınca kesilir, işaret de [LanDiscovery.expiry] içinde eskir.
+  final Map<String, DateTime> _reachedUs = {};
+  final Map<String, DateTime> _cantReach = {};
+
+  /// Durumunu bize iten (eşitlemeyi kendisi başlatan) üyeler: arka plan turu onları eşitlenmiş sayar.
+  final Map<String, DateTime> _pushedUs = {};
+
+  /// Bize ulaşan ama bizim ulaşamadığımız üye. Ulaşamama on dakikada unutulur: duvar açıldıysa
+  /// yeniden denenir. Biz de cihazları kendimiz yokluyorsak (masaüstü) hiçbir üyeyi böyle saymayız:
+  /// eşitlemeyi başlatan biziz; iki masaüstü birbirini beklerken ikisi de istek atmayı bırakırdı.
+  bool _comesToUs(String id) {
+    final failed = _cantReach[id];
+    return !discovery.active &&
+        _probedRecently(id) &&
+        failed != null &&
+        DateTime.now().difference(failed) < const Duration(minutes: 10);
+  }
+
+  /// Üye bize yakın zamanda imzalı doğrudan soru sordu (cihazları kendisi yokluyor: masaüstü).
+  bool _probedRecently(String id) {
+    final reached = _reachedUs[id];
+    return reached != null && DateTime.now().difference(reached) < discovery.expiry;
+  }
+
+  /// Sunucumuza en son istek gelen an: arka plan turu, karşı cihazın resim ve ek göndermesi bitmeden
+  /// sunucuyu kapatmasın (bkz. [syncRound]).
+  DateTime _lastIncoming = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Gönderilip karşının almadığı ekler (üye + yol → ne zamana dek denenmez): boyu tutmayan ya da yerine
+  /// konamayan bir dosya her turda baştan özetlenip yeniden akıtılmasın.
+  final Map<String, DateTime> _pushBackoff = {};
+
+  /// Testte duyurulan sunucu kapısı: gelen bağlantıları kesen cihazı taklit etmek için kapalı bir kapı.
+  @visibleForTesting
+  int? announcedPort;
+
   /// Ek dosyalarını çeken işler (üye → iş), o an indirilen yollar ve açık
   /// bağlantılar. Kayıt eşitlemesinden ayrı yürür: büyük bir video inerken
   /// kayıtlar o üyeyle eşitlenmeye devam etsin.
   final Map<String, Future<void>> _filePulls = {};
+
+  /// Karşının bizden çekemediği ekleri ona gönderen işler (üye → iş; bkz. [_pushFiles]).
+  final Map<String, Future<void>> _filePushes = {};
   final Set<String> _fetching = {};
   final Set<PeerClient> _fileClients = {};
 
@@ -231,8 +288,12 @@ class SharingService extends ChangeNotifier {
     notifyListeners();
     try {
       final end = DateTime.now().add(window);
+      var round = 0;
       while (_running && DateTime.now().isBefore(end)) {
-        await discovery.probe();
+        // Cihazları kendisi yoklayan taraf (masaüstü) ev ağındaki adreslere de doğrudan sorar: ağ yalnızca
+        // istenince taranır. İki kez, ilk sorulardan biri adres çözülürken düşebilir.
+        await discovery.probe(sweep: round == 0 || round == 2);
+        round++;
         await Future<void>.delayed(const Duration(milliseconds: 1500));
       }
     } finally {
@@ -293,12 +354,13 @@ class SharingService extends ChangeNotifier {
     // Takılan bir iş olursa (olmamalı) geçiş sonsuza dek beklemesin: yazımlar zaten
     // [_closed] ile kapalı.
     final end = DateTime.now().add(const Duration(seconds: 5));
-    while (_busy.isNotEmpty || _filePulls.isNotEmpty) {
+    while (_busy.isNotEmpty || _filePulls.isNotEmpty || _filePushes.isNotEmpty) {
       final left = end.difference(DateTime.now());
       if (left <= Duration.zero) break;
       await Future.wait<void>([
         ..._busy,
         for (final pull in _filePulls.values) pull.then<void>((_) {}, onError: (Object _) {}),
+        for (final push in _filePushes.values) push.then<void>((_) {}, onError: (Object _) {}),
       ]).timeout(left, onTimeout: () => const []);
     }
   }
@@ -318,7 +380,10 @@ class SharingService extends ChangeNotifier {
 
   /// Ayarların yazıldığı tek yer; kapanış başladıktan sonra yazılmaz (bkz. [shutdown]).
   Future<void> _save() async {
-    if (!_closed) await configStore.save(_config);
+    if (_closed) return;
+    await configStore.save(_config);
+    // Üyelik ya da adres değiştiyse doğrudan sorular da hemen ona göre (çıkarılan üyeye sorulmasın).
+    discovery.remembered = _rememberedAddresses();
   }
 
   /// Kapandıktan sonra süren bir eşitleme ya da istek bildirim göndermesin.
@@ -381,11 +446,23 @@ class SharingService extends ChangeNotifier {
       openFile: target.outgoingFile,
       onPeerVersion: _notePeerVersion,
       isRemoved: (id) => _config.isRemovedDevice(id),
+      wantedFiles: _wantedFiles,
+      acceptFile: (rel, from, digest, length, body) => _tracked(_acceptFile(rel, from, digest, length, body)),
+      onRequest: () => _lastIncoming = DateTime.now(),
       clock: clock,
     );
-    await server.start();
+    try {
+      await server.start(port: serverPort);
+    } on SocketException {
+      await server.start();
+    }
     _server = server;
     await setMulticastLock?.call(true);
+    // Yayını duymayan taraf açılışta bildiği üyelere ağı taramadan doğrudan sorar.
+    discovery
+      ..remembered = _rememberedAddresses()
+      ..probeProof = _probeProof
+      ..onDirectProbe = _onDirectProbe;
     try {
       await discovery.start(_announcement);
     } on Object catch (e) {
@@ -428,7 +505,7 @@ class SharingService extends ChangeNotifier {
         inventoryName: inventoryName,
         // Ana kullanıcılar da katılma isteği kabul edebilir.
         joinable: _config.isAdmin,
-        httpPort: _server?.port ?? 0,
+        httpPort: announcedPort ?? _server?.port ?? 0,
         stamp: _stamp(),
         dataVersion: kDataVersion,
       );
@@ -757,6 +834,7 @@ class SharingService extends ChangeNotifier {
     await _mergeState(incoming);
     if (incoming.from case final from? when _config.isMember(from)) {
       // Karşı taraf bize ulaştı: o üyeyle eşitlenmiş sayılırız.
+      _pushedUs[from] = DateTime.now();
       _failures.remove(from);
       _config = _config.copyWith(
         syncedWith: {..._config.syncedWith, from: DateTime.now().millisecondsSinceEpoch},
@@ -778,7 +856,8 @@ class SharingService extends ChangeNotifier {
   /// Eksik ek dosyalarını [peer]'den çeker (onda olanları). Üye başına tek iş.
   Future<void> _pullFiles(DiscoveredPeer peer) {
     final id = peer.info.deviceId;
-    if (!_running || target.missingFiles().isEmpty) return Future.value();
+    // Bize ulaşan ama bizim ulaşamadığımız cihazdan çekilemez: o gönderir ([_wantedFiles]).
+    if (!_running || _comesToUs(id) || target.missingFiles().isEmpty) return Future.value();
     return _filePulls[id] ??= _pullFilesFrom(peer).whenComplete(() => _filePulls.remove(id));
   }
 
@@ -807,6 +886,10 @@ class SharingService extends ChangeNotifier {
           if (await temp.exists()) await temp.delete();
         }
       }
+    } on PeerException catch (e) {
+      // Ulaşılamadı: bize kendisi ulaşıyorsa eklerini o gönderir.
+      if (e.unreachable || e.timedOut) _cantReach[peer.info.deviceId] = DateTime.now();
+      if (e.removed && !_closed) await _removedByOthers();
     } on Object {
       // Ağ koptu ya da dosya bozuk geldi: bir sonraki eşitlemede yeniden denenir.
     } finally {
@@ -815,6 +898,148 @@ class SharingService extends ChangeNotifier {
       client.close();
     }
   }
+
+  /// Karşının bizden çekemediği ek dosyalarını ona gönderir: bize ulaşamayan ama bizim ulaştığımız
+  /// cihaz (biz güvenlik duvarlı masaüstüysek telefon) bizdeki dosyaları böyle alır. Karşı yalnızca
+  /// bizden çekemiyorsa ister ([_wantedFiles]); ulaşabildiğinden kendisi çeker. Üye başına tek iş.
+  Future<void> _pushFiles(DiscoveredPeer peer) {
+    final id = peer.info.deviceId;
+    // Ulaşamadığımız cihaza gönderemeyiz; o bize ulaşıyorsa kendi eksiklerini bizden çeker.
+    if (!_running || _comesToUs(id)) return Future.value();
+    return _filePushes[id] ??= _pushFilesTo(peer).whenComplete(() => _filePushes.remove(id));
+  }
+
+  Future<void> _pushFilesTo(DiscoveredPeer peer) async {
+    final client = _clientFor(peer);
+    _fileClients.add(client);
+    try {
+      final wanted = await client.wants();
+      for (final MapEntry(key: rel, value: size) in wanted.entries) {
+        if (!_running) return;
+        final key = '${peer.info.deviceId}\n$rel';
+        if (_pushBackoff[key]?.isAfter(DateTime.now()) ?? false) continue;
+        // Bizde yoksa ya da "yalnızca bende" bir kaydınsa verilmez (bkz. SyncTarget.outgoingFile); boyu
+        // karşının beklediğine uymayan dosyayı karşı zaten almaz.
+        final file = target.outgoingFile(rel);
+        if (file == null || (size > 0 && await file.length() != size)) continue;
+        if (!await client.uploadFile(rel, file, digest: await fileDigest(file.path))) {
+          _pushBackoff[key] = DateTime.now().add(const Duration(minutes: 10));
+        }
+      }
+    } on PeerException catch (e) {
+      if (e.unreachable || e.timedOut) _cantReach[peer.info.deviceId] = DateTime.now();
+      if (e.removed && !_closed) await _removedByOthers();
+    } on Object {
+      // Karşı o an ulaşılamıyor ya da dosyayı almadı: bir sonraki eşitlemede yeniden.
+    } finally {
+      _timeShifts[peer.info.deviceId] = client.timeShift;
+      _fileClients.remove(client);
+      client.close();
+    }
+  }
+
+  /// Karşının bize göndermesi gereken ekler (`GET /wants`): ondan çekemeyebileceğimiz üyeye (ağda
+  /// görmediğimiz ya da bize imzalı doğrudan soru soran, yani cihazları kendisi yoklayan masaüstü) eksik
+  /// eklerin hepsi söylenir; ulaşamadığımızı öğrenmeyi beklemeden: katılır katılmaz eklediği dosya bir
+  /// tur gecikmesin. Sıradan bir üyeden kendimiz çekeriz. Aynı dosya iki yoldan birden gelirse
+  /// [_fetching] ikincisini almaz.
+  Map<String, int> _wantedFiles(String? from) {
+    if (from == null || !_config.isMember(from)) return const {};
+    final visible = onlineMembers.any((p) => p.info.deviceId == from);
+    return !visible || _probedRecently(from) ? target.missingFiles() : const {};
+  }
+
+  /// Karşının yüklediği ek dosyası (`PUT /file`): eksik olmalı, boyu tutmalı, akışın özeti bildirilen
+  /// özete uymalı (imza o özetle atıldı). İndirmedeki gibi önce `.part` dosyasına yazılır, sonra yerine
+  /// konur; aynı dosya o an başka yoldan iniyorsa ([_fetching]) alınmaz, gönderen sonra yeniden dener.
+  Future<bool> _acceptFile(String rel, String? from, String digest, int length, Stream<List<int>> body) async {
+    final expected = target.missingFiles()[rel];
+    if (_closed || !_config.isMember(from) || expected == null) return false;
+    if (length < 0 || length > Attachment.maxBytes || (expected > 0 && length != expected)) return false;
+    if (!_fetching.add(rel)) return false;
+    final temp = target.incomingFile(rel);
+    IOSink? sink;
+    try {
+      await temp.parent.create(recursive: true);
+      sink = temp.openWrite();
+      final hash = StreamingDigest();
+      var received = 0;
+      // Zaman aşımı parça başına: büyük dosya uzun sürer ama akış durmamalı.
+      await for (final chunk in body.timeout(const Duration(seconds: 30))) {
+        received += chunk.length;
+        if (received > length) return false;
+        hash.add(chunk);
+        sink.add(chunk);
+        // İndirmedeki gibi yüzde görünsün ("iniyor, %40").
+        if (length > 0) _setProgress(rel, (received * 100 ~/ length).clamp(0, 100));
+      }
+      await sink.close();
+      sink = null;
+      if (received != length || hash.close() != digest || _closed) return false;
+      final adopted = await target.adoptFile(rel, temp);
+      if (adopted) notifyListeners();
+      return adopted;
+    } on Object {
+      return false;
+    } finally {
+      if (sink != null) {
+        try {
+          await sink.close();
+        } on Object {
+          // Yarım kalan yazım: dosya aşağıda silinir.
+        }
+      }
+      _setProgress(rel, null);
+      _fetching.remove(rel);
+      if (await temp.exists()) await temp.delete();
+    }
+  }
+
+  /// Bir üye bize doğrudan sordu: imzası ortak anahtarla tutuyorsa bize ulaşabiliyor (bkz. [_comesToUs]).
+  /// İmzasız soru sayılmaz: duyurudaki kimliği yazan herkes telefonun o üyeye istek atmasını durdururdu.
+  void _onDirectProbe(String deviceId, Object? time, Object? sig) {
+    if (!_config.isMember(deviceId) || time is! int || sig is! String) return;
+    final ok = RequestSigner(_config.key).verify(
+      method: 'PROBE',
+      path: '/probe/$deviceId',
+      body: const [],
+      time: '$time',
+      signature: sig,
+      now: clock(),
+    );
+    if (ok) _reachedUs[deviceId] = DateTime.now();
+  }
+
+  /// Doğrudan sorumuzun imzası (bkz. LanDiscovery.probeProof): bu cihazın kimliği ve saatiyle.
+  ({int time, String sig})? _probeProof() {
+    final h = RequestSigner(_config.key).headers('PROBE', '/probe/${_config.deviceId}', const [], clock());
+    final time = int.tryParse(h[RequestSigner.timeHeader] ?? '');
+    final sig = h[RequestSigner.signatureHeader];
+    return time == null || sig == null ? null : (time: time, sig: sig);
+  }
+
+  /// Hatırlanan üye adresleri ve kapıları (yalnızca hâlâ üye olanlar).
+  Set<(InternetAddress, int)> _rememberedAddresses() => {
+        for (final e in _config.addresses.entries)
+          if (_config.isMember(e.key) && e.key != _config.deviceId) ?_endpoint(e.value),
+      };
+
+  /// "IPv4:kapı" yazımını çözer; bozuksa null.
+  static (InternetAddress, int)? _endpoint(String text) {
+    final colon = text.lastIndexOf(':');
+    final address = colon < 0 ? null : InternetAddress.tryParse(text.substring(0, colon));
+    final port = colon < 0 ? null : int.tryParse(text.substring(colon + 1));
+    if (address == null || port == null || port <= 0 || port > 65535) return null;
+    return (address, port);
+  }
+
+  /// Eşitlenilen üyenin adresi; artık üye olmayanların adresleri düşer (alışveriş sürerken ayrıldıysak
+  /// o da yazılmaz).
+  Map<String, String> _addressesWith(String id, String address) => {
+        for (final e in _config.addresses.entries)
+          if (e.key != id && _config.isMember(e.key)) e.key: e.value,
+        if (_config.isMember(id)) id: address,
+      };
 
   /// Bu üyenin değişiklikleri sormadan gelsin (bu cihazın kararı).
   Future<void> setTrusted(String deviceId, bool on) async {
@@ -889,13 +1114,19 @@ class SharingService extends ChangeNotifier {
     await _start();
     final others = {for (final m in _config.members) if (m.deviceId != _config.deviceId) m.deviceId};
     final synced = <String>{};
-    final end = DateTime.now().add(window);
+    final started = DateTime.now();
+    final end = started.add(window);
     var lastProbe = DateTime.now();
     try {
       while (_running && DateTime.now().isBefore(end) && !synced.containsAll(others)) {
         for (final peer in onlineMembers) {
           final id = peer.info.deviceId;
           if (!synced.contains(id) && await _syncWith(peer)) synced.add(id);
+        }
+        // Eşitlemeyi kendisi başlatan üye (gelen bağlantıları kesen masaüstü) bu turda durumunu ittiyse
+        // eşitlenmiş sayılır: biz ona ulaşamayız.
+        for (final id in others) {
+          if (_pushedUs[id]?.isAfter(started) ?? false) synced.add(id);
         }
         if (synced.containsAll(others)) break;
         await Future<void>.delayed(const Duration(seconds: 2));
@@ -904,6 +1135,13 @@ class SharingService extends ChangeNotifier {
           lastProbe = DateTime.now();
           await discovery.probe();
         }
+      }
+      // Durumunu bize iten üye resimlerini ve eklerini hemen ardından gönderir (masaüstü bize ulaşır, biz
+      // ona ulaşamayız): gelen işler bitmeden ve kısa bir sessizlik olmadan sunucu kapatılmaz.
+      while (_running &&
+          DateTime.now().isBefore(end) &&
+          (_busy.isNotEmpty || DateTime.now().difference(_lastIncoming) < const Duration(seconds: 3))) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
       }
       // Ekler ayrı işte iniyor: turun kalan süresi kadar beklenir (büyük bir
       // video yetişmezse uygulama açılınca baştan iner).
@@ -928,10 +1166,13 @@ class SharingService extends ChangeNotifier {
     // Sürüm uyuşmazlığı işaretliyse kısayol yok: güncellendi mi, gerçekten bakılsın.
     if (!direct && !_incompatible.containsKey(id) && _upToDateWith(peer)) {
       _lastSyncWith[id] = DateTime.now();
-      // Kayıtlar aynı ama bir ek yarım kalmış olabilir: yalnızca o çekilir.
+      // Kayıtlar aynı ama bir ek yarım kalmış olabilir: yalnızca o çekilir (ya da karşı çekemiyorsa gönderilir).
       unawaited(_pullFiles(peer));
+      unawaited(_pushFiles(peer));
       return true;
     }
+    // Bize kendisi ulaşıp bizim ulaşamadığımız üye: istek boşuna beklemesin, eşitlemeyi o başlatır.
+    if (!direct && _comesToUs(id)) return false;
     // Farklı veri sürümü: durum alışverişi yok (bkz. kDataVersion). Duyuruda
     // sürüm yoksa karşıdaki uygulama bu kontrolden eski demektir.
     if (peer.info.dataVersion != kDataVersion) {
@@ -976,8 +1217,9 @@ class SharingService extends ChangeNotifier {
         final bytes = await target.readImage(rel);
         if (bytes != null) await client.putImage(rel, bytes);
       }
-      // Ekler ayrı bir işte iner (bkz. [_filePulls]); beklenmez.
+      // Ekler ayrı bir işte iner (bkz. [_filePulls]); beklenmez. Karşının bizden çekemedikleri gönderilir.
       unawaited(_pullFiles(peer));
+      unawaited(_pushFiles(peer));
       final now = DateTime.now();
       _lastSyncWith[id] = now;
       // Eksiksiz tamamlandı: bundan sonra iki damga da değişmezse atlanır.
@@ -986,8 +1228,10 @@ class SharingService extends ChangeNotifier {
       _config = _config.copyWith(
         lastSyncAt: now,
         syncedWith: {..._config.syncedWith, id: now.millisecondsSinceEpoch},
+        addresses: _addressesWith(id, '${peer.address.address}:${peer.port}'),
       );
       await _save();
+      _cantReach.remove(id);
       lastError = null;
       _failures.remove(id);
       if (_incompatible.remove(id) != null) notifyListeners();
@@ -1002,6 +1246,14 @@ class SharingService extends ChangeNotifier {
         return false;
       }
       lastError = e.message;
+      if (e.unreachable || e.timedOut) {
+        _cantReach[id] = DateTime.now();
+        // Bize kendisi ulaşıyor, eşitlemeyi o başlatır (gelen bağlantıları kesen masaüstü): hata değil.
+        if (_comesToUs(id)) {
+          _failures.remove(id);
+          return false;
+        }
+      }
       // Kapanırken kesilen alışveriş bir hata değil.
       if (!_closed) {
         _failures[id] = e.timedOut
@@ -1186,6 +1438,9 @@ class SharingService extends ChangeNotifier {
     );
     await _save();
     _lastSyncWith.clear();
+    _reachedUs.clear();
+    _cantReach.clear();
+    _pushedUs.clear();
     if (_running) await discovery.announceNow();
     notifyListeners();
   }

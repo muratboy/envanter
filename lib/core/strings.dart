@@ -321,6 +321,7 @@ abstract class AppStrings {
   String joinedMessage(String inventory);
   String get joinRejected;
   String get joinUnreachable;
+  String get desktopSyncHint;
   String get joinTimeout;
   String get joinRequestTitle;
   String joinRequestBody(String name, String inventory);
@@ -1717,7 +1718,13 @@ class TrStrings extends AppStrings {
   @override
   String get joinRejected => 'İstek kabul edilmedi.';
   @override
-  String get joinUnreachable => 'Cihaza ulaşılamadı. Aynı Wi-Fi ağında mısınız?';
+  String get joinUnreachable =>
+      'Cihaza ulaşılamadı. Aynı Wi-Fi ağında mısınız? Karşı cihaz bir bilgisayarsa katılmayı oradan yap: '
+      'bilgisayar senin envanterine katılsın.';
+  @override
+  String get desktopSyncHint =>
+      'Bu bilgisayar telefonunun envanterine katılarak eşitlenir. Bağlantıyı hep bilgisayar kurar; güvenlik '
+      'duvarında ayar gerekmez.';
   @override
   String get joinTimeout => 'Yanıt gelmedi.';
   @override
@@ -3832,7 +3839,13 @@ class EnStrings extends AppStrings {
   @override
   String get joinRejected => 'The request was not accepted.';
   @override
-  String get joinUnreachable => 'Could not reach the device. Are you on the same Wi-Fi?';
+  String get joinUnreachable =>
+      'Could not reach the device. Are you on the same Wi-Fi? If it is a computer, join from the computer '
+      'instead: let it join your inventory.';
+  @override
+  String get desktopSyncHint =>
+      "This computer syncs by joining your phone's inventory. The computer always starts the connection, so "
+      'no firewall settings are needed.';
   @override
   String get joinTimeout => 'No answer.';
   @override

@@ -30,6 +30,7 @@ class SharingConfig {
     this.syncedWith = const {},
     this.notices = const [],
     this.seenNotices = const {},
+    this.addresses = const {},
   });
 
   /// Varsayılan kapalı; açılınca cihaz ağda görünür ve eşitler.
@@ -80,6 +81,11 @@ class SharingConfig {
   /// Bu cihaza gelip gösterilmiş haberler (yeniden gösterilmesin; cihaza özel).
   final Set<String> seenNotices;
 
+  /// Üyelerin bu cihazın onlarla en son eşitlendiği adresleri (kimlik → "IPv4:UDP kapısı"; cihaza özel,
+  /// eşitlenmez). Gelen bağlantıları kesen masaüstü telefonun yayınını duymaz: açılışta ağı taramadan bu
+  /// adreslere doğrudan sorar (bkz. LanDiscovery.remembered).
+  final Map<String, String> addresses;
+
   bool get isOwner => ownerDeviceId == deviceId;
 
   /// Geçerli varis (ayrılmış ya da çıkarılmışsa yok).
@@ -109,6 +115,7 @@ class SharingConfig {
         syncedWith: syncedWith,
         notices: notices,
         seenNotices: seenNotices,
+        addresses: addresses,
       );
 
   /// Yönetici, varis ya da yetki verilmiş ana kullanıcı. Yönetici de ancak
@@ -168,6 +175,7 @@ class SharingConfig {
     Map<String, int>? syncedWith,
     List<Notice>? notices,
     Set<String>? seenNotices,
+    Map<String, String>? addresses,
   }) =>
       SharingConfig(
         enabled: enabled ?? this.enabled,
@@ -188,6 +196,7 @@ class SharingConfig {
         syncedWith: syncedWith ?? this.syncedWith,
         notices: notices ?? this.notices,
         seenNotices: seenNotices ?? this.seenNotices,
+        addresses: addresses ?? this.addresses,
       );
 
   Map<String, Object?> toJson() => {
@@ -209,6 +218,7 @@ class SharingConfig {
         if (syncedWith.isNotEmpty) 'syncedWith': syncedWith,
         if (notices.isNotEmpty) 'notices': [for (final n in notices) n.toJson()],
         if (seenNotices.isNotEmpty) 'seenNotices': [...seenNotices],
+        if (addresses.isNotEmpty) 'addresses': addresses,
       };
 
   static SharingConfig? fromJson(Object? json) {
@@ -252,6 +262,11 @@ class SharingConfig {
           if (json['seenNotices'] is List)
             for (final id in json['seenNotices'] as List)
               if (id is String) id,
+        },
+        addresses: {
+          if (json['addresses'] is Map)
+            for (final e in (json['addresses'] as Map).entries)
+              if (e.key is String && e.value is String) e.key as String: e.value as String,
         },
       );
     } on FormatException {

@@ -46,6 +46,8 @@ void main() {
         periodic: const Duration(hours: 1),
         joinWait: const Duration(seconds: 3),
         resyncAfter: const Duration(milliseconds: 300),
+        // Uygulamanın sabit kapısı (47810) makinede açık bir uygulamayla yarışmasın.
+        serverPort: 0,
       );
 
   setUp(() async {
@@ -95,6 +97,45 @@ void main() {
     final seen = ali.joinableInventories.single.info;
     expect(seen.inventoryName, 'Ev');
     expect(seen.deviceName, 'Ayşe');
+  });
+
+  test('sunucu önce sabit kapıyı dener, doluysa rastgele kapıyla açılır; duyuru gerçek kapıyı taşır', () async {
+    // Boş bir TCP kapısı: işletim sistemi versin, hemen bırakılsın.
+    final probe = await ServerSocket.bind(InternetAddress.anyIPv4, 0);
+    final fixed = probe.port;
+    await probe.close();
+    final udp = await takePorts();
+    SharingService at(int port, int peerPort) => SharingService(
+          target: FakeInventory(),
+          configStore: MemorySharingConfigStore(),
+          displayName: () => 'Masaüstü',
+          discovery: LanDiscovery(
+            port: port,
+            targets: [(InternetAddress.loopbackIPv4, peerPort)],
+            interval: const Duration(milliseconds: 150),
+            expiry: const Duration(milliseconds: 1500),
+          ),
+          periodic: const Duration(hours: 1),
+          serverPort: fixed,
+        );
+    final first = at(udp, udp + 1);
+    final second = at(udp + 1, udp);
+    await first.load();
+    await second.load();
+    try {
+      await first.setEnabled(true);
+      expect(first.httpPort, fixed, reason: 'güvenlik duvarında tek kural yetsin');
+      await second.setEnabled(true);
+      expect(second.httpPort, allOf(greaterThan(0), isNot(fixed)), reason: 'kapı doluydu: rastgele kapıya düştü');
+      // Karşı taraf duyurudaki kapıyla bağlanır: rastgele kapıya düşen de bulunur.
+      await eventually(() => first.joinableInventories.isNotEmpty);
+      expect(first.joinableInventories.single.info.httpPort, second.httpPort);
+    } finally {
+      await first.shutdown();
+      await second.shutdown();
+      first.dispose();
+      second.dispose();
+    }
   });
 
   test('istek kabul edilince envanter ortak olur, iki taraftaki kayıtlar birleşir', () async {
@@ -366,6 +407,221 @@ void main() {
     bool both(FakeInventory inv) => inv.nodes[pil.id]?.name == 'Kalem pil' && inv.nodes[pil.id]?.quantity == 3;
     await eventually(() => both(ayseInv) && both(aliInv));
     await eventually(() => ayseInv.stateStamp == aliInv.stateStamp);
+  });
+
+  group('gelen bağlantıları kesen masaüstü (güvenlik duvarı)', () {
+    // Güvenlik duvarı dışarıdan gelen paketi keser, bilgisayarın başlattığı alışverişin cevabını geçirir.
+    // Taklidi: telefonun yayınları masaüstüne hiç gitmez (hedefi yok), masaüstü kapalı bir kapı duyurur
+    // (telefon ona bağlanamaz); masaüstünün sorularının cevabı ise ona doğrudan gelir.
+    late FakeInventory phoneInv;
+    late FakeInventory deskInv;
+    late SharingService phone;
+    late SharingService desk;
+
+    setUp(() async {
+      final udp = await takePorts();
+      final closed = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final closedPort = closed.port;
+      await closed.close();
+      phoneInv = FakeInventory();
+      deskInv = FakeInventory();
+      phone = SharingService(
+        target: phoneInv,
+        configStore: MemorySharingConfigStore(),
+        displayName: () => 'Ayşe',
+        discovery: LanDiscovery(
+          port: udp,
+          targets: const [],
+          interval: const Duration(milliseconds: 150),
+          expiry: const Duration(milliseconds: 1500),
+        ),
+        debounce: const Duration(milliseconds: 100),
+        periodic: const Duration(hours: 1),
+        joinWait: const Duration(seconds: 3),
+        resyncAfter: const Duration(milliseconds: 300),
+        serverPort: 0,
+      );
+      desk = SharingService(
+        target: deskInv,
+        configStore: MemorySharingConfigStore(),
+        displayName: () => 'Masaüstü',
+        discovery: LanDiscovery(
+          port: udp + 1,
+          targets: [(InternetAddress.loopbackIPv4, udp)],
+          interval: const Duration(milliseconds: 150),
+          expiry: const Duration(milliseconds: 1500),
+          active: true,
+        ),
+        debounce: const Duration(milliseconds: 100),
+        periodic: const Duration(milliseconds: 400),
+        joinWait: const Duration(seconds: 3),
+        resyncAfter: const Duration(milliseconds: 300),
+        serverPort: 0,
+      )..announcedPort = closedPort;
+      await phone.load();
+      await desk.load();
+      await phone.setAutoAccept(true);
+      await desk.setAutoAccept(true);
+      addTearDown(() async {
+        await phone.shutdown();
+        await desk.shutdown();
+        phone.dispose();
+        desk.dispose();
+      });
+    });
+
+    /// Masaüstü telefonu ağı tarayarak bulur, envanterine katılır.
+    Future<void> deskJoinsPhone() async {
+      await phone.setEnabled(true);
+      await desk.setEnabled(true);
+      await desk.scan(window: const Duration(milliseconds: 300));
+      await eventually(() => desk.joinableInventories.isNotEmpty);
+      final request = desk.requestJoin(desk.joinableInventories.single);
+      await eventually(() => phone.pendingJoins.isNotEmpty);
+      phone.decideJoin(phone.pendingJoins.single, true);
+      expect(await request, JoinOutcome.accepted);
+    }
+
+    test('masaüstü telefonu yayını duymadan, yalnızca istenince sorarak bulur; telefonun envanterine katılır',
+        () async {
+      phoneInv.add('Matkap');
+      await phone.setEnabled(true);
+      await desk.setEnabled(true);
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(desk.joinableInventories, isEmpty, reason: 'telefonun yayını gelmiyor; ağ kendiliğinden taranmaz');
+      await deskJoinsPhone();
+      await eventually(() => deskInv.named('Matkap') != null);
+      expect(desk.config.addresses[phone.config.deviceId], startsWith('127.0.0.1:'),
+          reason: 'açılışta ve her turda doğrudan sorulsun');
+    });
+
+    test('değişiklikler iki yönde akar; telefon ulaşamadığı masaüstü için hata göstermez', () async {
+      await deskJoinsPhone();
+      final deskId = desk.config.deviceId;
+
+      deskInv.add('Testere');
+      await eventually(() => phoneInv.named('Testere') != null);
+
+      // Telefon değişikliği itmeye çalışır, bağlanamaz; masaüstü kendi turunda çeker.
+      phoneInv.add('Pense');
+      await eventually(() => deskInv.named('Pense') != null);
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(phone.failureWith(deskId), isNull, reason: 'eşitlemeyi masaüstü başlatıyor; bu bir hata değil');
+      expect(desk.failureWith(phone.config.deviceId), isNull);
+    });
+
+    test('masaüstünde eklenen dosya telefona gönderilir; telefonda eklenen masaüstüne çekilir', () async {
+      await deskJoinsPhone();
+      // Katılır katılmaz: telefonun masaüstüne ulaşamadığını öğrenmesi beklenmez.
+      final invoice = List<int>.generate(512 * 1024 + 3, (i) => i % 251);
+      final saw = deskInv.add('Testere');
+      deskInv.attach(saw.id, 'files/fatura.pdf', invoice, name: 'Fatura');
+      await eventually(() => phoneInv.named('Testere')?.attachments.length == 1);
+      await eventually(() => phoneInv.fileBytes('files/fatura.pdf') != null);
+      expect(phoneInv.fileBytes('files/fatura.pdf'), invoice);
+
+      final pense = phoneInv.add('Pense');
+      phoneInv.attach(pense.id, 'files/kilavuz.pdf', [1, 2, 3, 4, 5], name: 'Kılavuz');
+      await eventually(() => deskInv.fileBytes('files/kilavuz.pdf') != null);
+      expect(deskInv.fileBytes('files/kilavuz.pdf'), [1, 2, 3, 4, 5]);
+    });
+
+    test('yüklenen dosya bildirilen özete uymazsa ya da imza tutmazsa alınmaz', () async {
+      await deskJoinsPhone();
+      // Telefonda kaydı olan ama dosyası hiçbir yerde olmayan bir ek.
+      final kutu = phoneInv.add('Kutu');
+      phoneInv.attach(kutu.id, 'files/eksik.pdf', [9, 9, 9, 9], name: 'Eksik');
+      File('${phoneInv.dir.path}/files_eksik.pdf').deleteSync();
+      expect(phoneInv.missingFiles(), contains('files/eksik.pdf'));
+
+      final file = File('${deskInv.dir.path}/gonderilecek.bin')..writeAsBytesSync([9, 9, 9, 9]);
+      final right = await fileDigest(file.path);
+      final wrong = await fileDigest((File('${deskInv.dir.path}/baska.bin')..writeAsBytesSync([1])).path);
+      final base = Uri(scheme: 'http', host: '127.0.0.1', port: phone.httpPort);
+      final member = PeerClient(base, signer: RequestSigner(phone.config.key), from: desk.config.deviceId);
+      final stranger = PeerClient(base, signer: RequestSigner(RequestSigner.newKey()), from: 'yabanci');
+      // Reddedilen büyük dosya da "alınmadı" döner, hata fırlatmaz. Gerçek ağda karşı gövdeyi okumadan
+      // bağlantıyı kapatınca yazma yarıda kopar ve cevap yine okunur; yerel bağlantıda işletim sisteminin
+      // tamponu 4 MB'ı yuttuğu için kopma burada görülmez.
+      final big = File('${deskInv.dir.path}/buyuk.bin')..writeAsBytesSync(List<int>.filled(4 * 1024 * 1024, 7));
+      final bigDigest = await fileDigest(big.path);
+      try {
+        expect(await member.uploadFile('files/eksik.pdf', file, digest: wrong), isFalse, reason: 'özet tutmuyor');
+        expect(await stranger.uploadFile('files/eksik.pdf', file, digest: right), isFalse, reason: 'anahtar yanlış');
+        expect(await stranger.uploadFile('files/eksik.pdf', big, digest: bigDigest), isFalse);
+        expect(await member.uploadFile('files/olmayan.pdf', big, digest: bigDigest), isFalse, reason: 'istenmiyor');
+        expect(phoneInv.fileBytes('files/eksik.pdf'), isNull);
+        expect(await member.uploadFile('files/eksik.pdf', file, digest: right), isTrue);
+        expect(phoneInv.fileBytes('files/eksik.pdf'), [9, 9, 9, 9]);
+      } finally {
+        member.close();
+        stranger.close();
+      }
+    });
+
+    test('telefon arka plan turundayken masaüstünün gönderdiği dosya yetişir: sunucu erken kapanmaz', () async {
+      await deskJoinsPhone();
+      await phone.pause();
+      // Yükleme turun ortasında sürsün (yerel bağlantıda çok hızlı biter, tur ancak bir sonraki kontrolünde
+      // bakar): dosyanın yerine konması turun bekleme aralığından uzun.
+      phoneInv.adoptDelay = const Duration(seconds: 3);
+      final saw = deskInv.add('Testere');
+      deskInv.attach(saw.id, 'files/fatura.pdf', List<int>.generate(256 * 1024, (i) => i % 241), name: 'Fatura');
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      // Masaüstü telefonu her turda hatırlanan adresinde yoklar; telefonun turu açılınca eşitleyip dosyayı yollar.
+      await phone.syncRound(window: const Duration(seconds: 8));
+      expect(phoneInv.named('Testere'), isNotNull);
+      expect(phoneInv.fileBytes('files/fatura.pdf'), isNotNull, reason: 'tur, gelen yükleme bitmeden kapanmadı');
+    });
+  });
+
+  test('iki masaüstü: cihazları kendisi yoklayan taraf karşıyı beklemez, ulaşamazsa hatayı gösterir', () async {
+    final udp = await takePorts();
+    final closed = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final closedPort = closed.port;
+    await closed.close();
+    SharingService pc(String name, FakeInventory inv, int port, int peerPort) => SharingService(
+          target: inv,
+          configStore: MemorySharingConfigStore(),
+          displayName: () => name,
+          discovery: LanDiscovery(
+            port: port,
+            targets: [(InternetAddress.loopbackIPv4, peerPort)],
+            interval: const Duration(milliseconds: 150),
+            expiry: const Duration(milliseconds: 1500),
+            active: true,
+          ),
+          debounce: const Duration(milliseconds: 100),
+          periodic: const Duration(milliseconds: 400),
+          joinWait: const Duration(seconds: 3),
+          resyncAfter: const Duration(milliseconds: 300),
+          serverPort: 0,
+        );
+    final homeInv = FakeInventory();
+    final home = pc('Ev', homeInv, udp, udp + 1);
+    // İkincisine ulaşılamaz (gelen bağlantıları kesiyor); kendisi hem soruyor hem eşitlemeyi başlatıyor.
+    final laptop = pc('Dizüstü', FakeInventory(), udp + 1, udp)..announcedPort = closedPort;
+    await home.load();
+    await laptop.load();
+    await home.setAutoAccept(true);
+    await laptop.setAutoAccept(true);
+    addTearDown(() async {
+      await home.shutdown();
+      await laptop.shutdown();
+      home.dispose();
+      laptop.dispose();
+    });
+    await home.setEnabled(true);
+    await laptop.setEnabled(true);
+    await eventually(() => laptop.joinableInventories.isNotEmpty);
+    final request = laptop.requestJoin(laptop.joinableInventories.single);
+    await eventually(() => home.pendingJoins.isNotEmpty);
+    home.decideJoin(home.pendingJoins.single, true);
+    expect(await request, JoinOutcome.accepted);
+    // Ev dizüstüne ulaşamıyor; dizüstü ona imzalı soru sorsa da ev kendisi de yokladığı için "o bana gelir"
+    // demez: bekleşip ikisi de istek atmayı bırakmasın, sorun görünsün.
+    homeInv.add('Matkap');
+    await eventually(() => home.failureWith(laptop.config.deviceId) == SyncFailure.unreachable);
   });
 
   group('üyelikten çıkma', () {

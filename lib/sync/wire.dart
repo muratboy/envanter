@@ -311,6 +311,10 @@ const kDataVersion = 25;
 const kDataHeader = 'x-envanter-data';
 const kFromHeader = 'x-envanter-from';
 
+/// Akışla yüklenen ek dosyasının SHA-256 özeti (`PUT /file`): dosya belleğe alınmadığı için imza
+/// gövde yerine bu özetle atılır; alan taraf yazarken kendi hesapladığıyla karşılaştırır.
+const kDigestHeader = 'x-envanter-digest';
+
 class SyncState {
   const SyncState({
     required this.nodes,
@@ -686,6 +690,8 @@ class RequestSigner {
     };
   }
 
+  /// [digest]: gövde henüz okunmadıysa (akışla gelen büyük dosya) gönderenin bildirdiği özet; imza
+  /// onunla denetlenir, gövdenin gerçekten o özete uyduğuna alan taraf okurken bakar.
   bool verify({
     required String method,
     required String path,
@@ -693,12 +699,13 @@ class RequestSigner {
     required String? time,
     required String? signature,
     required DateTime now,
+    String? digest,
   }) {
     final t = int.tryParse(time ?? '');
     if (t == null || signature == null) return false;
     final skew = (now.millisecondsSinceEpoch - t).abs();
     if (skew > tolerance.inMilliseconds) return false;
-    return _constantTimeEquals(_sign(method, path, t, body), signature);
+    return _constantTimeEquals(_sign(method, path, t, body, digest: digest), signature);
   }
 
   static bool _constantTimeEquals(String a, String b) {

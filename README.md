@@ -76,6 +76,12 @@ Veriler `~/.local/share/com.envanter.envanter/` altında saklanır (kaldırıld�
 dokunulmaz). Canlı kamera taraması ve GPS konumu yalnızca Android'dedir; yerel ağ
 eşitlemesi Android ve Linux cihazlar arasında doğrudan çalışır.
 
+Telefonla eşitlemek için bilgisayardan telefonun envanterine katıl (**Ortak kullanım → Ağı
+tara**). Bağlantıyı hep bilgisayar kurar; güvenlik duvarında ayar gerekmez. Masaüstü uygulaması
+açıkken eşitlenir (pencere küçültülmüş olsa da); telefondaki gibi arka planda eşitleme yoktur.
+İsteğe bağlı: 47810 kapısına izin verirsen (ör. `sudo ufw allow 47810`) telefondaki değişiklikler
+bilgisayara beklemeden gelir.
+
 ## Kaynaktan derleme
 
 Flutter SDK kuruluysa:

@@ -76,10 +76,15 @@ class DiscoveredPeer {
     required this.info,
     required this.address,
     required this.lastSeen,
+    this.port = LanDiscovery.defaultPort,
   });
 
   final Announcement info;
   final InternetAddress address;
+
+  /// Duyurunun geldiği UDP kapısı: doğrudan soru buraya gider (uygulamada hep [LanDiscovery.defaultPort],
+  /// testlerde her cihaz ayrı kapıda).
+  final int port;
   final DateTime lastSeen;
 
   Uri get baseUri => Uri(scheme: 'http', host: address.address, port: info.httpPort);
@@ -94,13 +99,20 @@ class DiscoveredPeer {
 /// Varsayılan hedefler 255.255.255.255 ve her IPv4 arayüzünün /24 yayın
 /// adresi (x.y.z.255): Dart ağ maskesini vermiyor, evlerde neredeyse hep /24.
 /// Konuk ağları gibi istemcileri birbirinden yalıtan ağlarda çalışmaz.
+///
+/// **Doğrudan soru** (`direct`): tek bir adrese gönderilir, cevabı da soranın adresine ve kapısına
+/// doğrudan gelir, yayınla değil. Masaüstünde güvenlik duvarı dışarıdan gelen paketi çoğu kez keser:
+/// telefonun yayınlarını hiç duymaz, ama kendi sorusunun cevabını alır (duvar, bilgisayarın başlattığı
+/// alışverişin cevabını geçirir). Cihazları böyle kendisi yoklayan taraf [active].
 class LanDiscovery {
   LanDiscovery({
     this.port = defaultPort,
     List<(InternetAddress, int)>? targets,
     this.interval = const Duration(seconds: 30),
     this.expiry = const Duration(seconds: 95),
-  }) : _fixedTargets = targets;
+    bool? active,
+  })  : _fixedTargets = targets,
+        active = active ?? (targets == null && (Platform.isLinux || Platform.isMacOS || Platform.isWindows));
 
   static const defaultPort = 47810;
 
@@ -108,6 +120,30 @@ class LanDiscovery {
   final List<(InternetAddress, int)>? _fixedTargets;
   final Duration interval;
   final Duration expiry;
+
+  /// Cihazları kendisi yoklar (masaüstünde varsayılan): üyelerin hatırlanan adreslerine ([remembered])
+  /// açılışta ve her turda doğrudan sorar, kullanıcı ağı tarayınca ([probe] `sweep`) ev ağındaki her
+  /// adrese bir kez. Telefonda kapalı: yayınları duyar, ağı boşuna yoklamaz (ağ yalnızca istenince
+  /// taranır).
+  final bool active;
+
+  /// Üyelerin, onlarla en son eşitlenilen adresleri ve UDP kapıları (bkz. `SharingConfig.addresses`).
+  /// Her turdaki doğrudan soru yalnızca bunlara gider: taramada görülüp ortak kullanılmayan cihazlar
+  /// (komşunun telefonu) yoklanmayı sürdürmesin, süresi dolunca düşsün.
+  Set<(InternetAddress, int)> remembered = {};
+
+  /// Doğrudan sorunun imzası (zaman, imza): ortak envanterin anahtarıyla. Bulma imzasız (duyuruyu herkes
+  /// okur); ama "bu üye bize ulaşıyor" sonucu ([onDirectProbe]) yalnızca imzası tutan soruya dayanmalı,
+  /// yoksa ağdaki biri bir üyenin kimliğini yazarak telefonun o üyeye istek atmasını durdurabilirdi.
+  ({int time, String sig})? Function()? probeProof;
+
+  /// Bir cihaz bize doğrudan sordu: kimliği, sorudaki zaman ve imza (doğrulamak çağıranın işi).
+  void Function(String deviceId, Object? time, Object? sig)? onDirectProbe;
+
+  /// Doğrudan soruya kaynak başına en sık bu arayla cevap verilir: küçük, sahte kaynaklı paketlerle başka
+  /// bir cihaza duyuru yağdırılmasın.
+  static const _directGap = Duration(milliseconds: 500);
+  final Map<String, DateTime> _lastDirect = {};
 
   RawDatagramSocket? _socket;
   Timer? _timer;
@@ -131,6 +167,7 @@ class LanDiscovery {
     _socket = socket;
     _timer = Timer.periodic(interval, (_) => _tick());
     unawaited(_announce());
+    if (active) unawaited(_askKnown());
   }
 
   Future<void> stop() async {
@@ -152,12 +189,15 @@ class LanDiscovery {
   /// Duyuruyu hemen gönder (ör. ad değişince beklemeden).
   Future<void> announceNow() => _announce();
 
-  /// "Ağda kim var?" sorusu: duyan cihazlar hemen kendini duyurur.
-  Future<void> probe() async {
+  /// "Ağda kim var?" sorusu: duyan cihazlar hemen kendini duyurur. Cihazları kendisi yoklayan taraf
+  /// ([active]) bildiklerine doğrudan da sorar; [sweep] ile (kullanıcı ağı tarayınca) ev ağındaki her
+  /// adrese.
+  Future<void> probe({bool sweep = false}) async {
     final mine = _current?.call();
     if (_socket == null || mine == null) return;
     await _send(utf8.encode(jsonEncode({'app': 'envanter', 'v': 1, 'probe': true, 'deviceId': mine.deviceId})));
     await _announce();
+    if (active) await _ask([...remembered, if (sweep) ...await _neighbours()]);
   }
 
   DateTime _lastProbeAnswer = DateTime.fromMillisecondsSinceEpoch(0);
@@ -174,9 +214,25 @@ class LanDiscovery {
       }
       final mine = _current?.call();
       if (json is Map && json['app'] == 'envanter' && json['probe'] == true) {
+        if (json['deviceId'] == mine?.deviceId) continue;
+        if (json['direct'] == true) {
+          // Doğrudan soruya soranın adresine ve kapısına cevap: güvenlik duvarlı masaüstü yayını duymaz,
+          // kendi sorusunun cevabını alır. Yayın yapılmaz: soran her turda sorar, herkes duymasın.
+          final now = DateTime.now();
+          final from = '${datagram.address.address}:${datagram.port}';
+          final last = _lastDirect[from];
+          if (last != null && now.difference(last) < _directGap) continue;
+          if (_lastDirect.length > 256) _lastDirect.clear();
+          _lastDirect[from] = now;
+          if (mine != null) _reply(socket, mine, datagram);
+          if (json['deviceId'] case final String id when id.isNotEmpty) {
+            onDirectProbe?.call(id, json['t'], json['s']);
+          }
+          continue;
+        }
         // Birisi ağı tarıyor: hemen duyur (sık sorulara saniyede bir yanıt).
         final now = DateTime.now();
-        if (json['deviceId'] != mine?.deviceId && now.difference(_lastProbeAnswer).inMilliseconds > 800) {
+        if (now.difference(_lastProbeAnswer).inMilliseconds > 800) {
           _lastProbeAnswer = now;
           unawaited(_announce());
         }
@@ -189,6 +245,7 @@ class LanDiscovery {
       _peers[info.deviceId] = DiscoveredPeer(
         info: info,
         address: datagram.address,
+        port: datagram.port,
         lastSeen: DateTime.now(),
       );
       final changed = isNew ||
@@ -196,7 +253,9 @@ class LanDiscovery {
           previous.info.inventoryId != info.inventoryId ||
           previous.info.joinable != info.joinable ||
           previous.info.deviceName != info.deviceName ||
-          previous.address != datagram.address;
+          previous.info.httpPort != info.httpPort ||
+          previous.address != datagram.address ||
+          previous.port != datagram.port;
       if (changed) _controller.add(peers);
     }
   }
@@ -207,6 +266,8 @@ class LanDiscovery {
     _peers.removeWhere((_, p) => p.lastSeen.isBefore(cutoff));
     if (_peers.length != before) _controller.add(peers);
     unawaited(_announce());
+    // Yayını duymayan taraf bildiklerini her turda yoklar: yoksa görünüp düşerler.
+    if (active) unawaited(_askKnown());
   }
 
   Future<void> _announce() async {
@@ -226,6 +287,78 @@ class LanDiscovery {
       }
     }
   }
+
+  void _reply(RawDatagramSocket socket, Announcement mine, Datagram to) {
+    try {
+      socket.send(utf8.encode(jsonEncode(mine.toJson())), to.address, to.port);
+    } on SocketException {
+      // Soran o an ulaşılamıyor: bir sonraki sorusunda.
+    }
+  }
+
+  /// Doğrudan soru: yalnızca verilen adreslere, yayınla değil.
+  Future<void> _ask(Iterable<(InternetAddress, int)> targets) async {
+    final socket = _socket;
+    final mine = _current?.call();
+    if (socket == null || mine == null) return;
+    final proof = probeProof?.call();
+    final data = utf8.encode(jsonEncode({
+      'app': 'envanter',
+      'v': 1,
+      'probe': true,
+      'direct': true,
+      'deviceId': mine.deviceId,
+      if (proof != null) 't': proof.time,
+      if (proof != null) 's': proof.sig,
+    }));
+    final sent = <String>{};
+    for (final (address, port) in targets) {
+      if (!sent.add('${address.address}:$port')) continue;
+      try {
+        socket.send(data, address, port);
+      } on SocketException {
+        // Bu adrese o an gönderilemiyor: sonraki turda.
+      }
+      // Ev ağını tararken 254 paket peş peşe gitmesin: adres çözme kuyruğu taşmasın.
+      if (sent.length % 32 == 0) await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
+  Future<void> _askKnown() => _ask(remembered);
+
+  /// Ev ağındaki adresler (kullanıcı ağı tarayınca): her özel IPv4 arayüzünün /24'ünde kendisi
+  /// dışındaki 254 adres. Sanal arayüzler (Docker, sanal makine, VPN) atlanır: VPN'le bağlı bir iş
+  /// ağını yoklamak hem gereksiz hem şüpheli görünür. Testlerde sabit hedefler.
+  Future<List<(InternetAddress, int)>> _neighbours() async {
+    final fixed = _fixedTargets;
+    if (fixed != null) return fixed;
+    final out = <(InternetAddress, int)>[];
+    try {
+      for (final iface in await NetworkInterface.list(type: InternetAddressType.IPv4)) {
+        if (_virtualPrefixes.any(iface.name.startsWith)) continue;
+        for (final addr in iface.addresses) {
+          final parts = [for (final s in addr.address.split('.')) int.tryParse(s)];
+          if (parts.length != 4 || parts.contains(null)) continue;
+          final p = parts.cast<int>();
+          final private =
+              p[0] == 10 || (p[0] == 172 && p[1] >= 16 && p[1] < 32) || (p[0] == 192 && p[1] == 168);
+          if (!private) continue;
+          for (var host = 1; host < 255; host++) {
+            if (host != p[3]) out.add((InternetAddress('${p[0]}.${p[1]}.${p[2]}.$host'), port));
+          }
+        }
+      }
+    } on SocketException {
+      // Arayüzler okunamadı: yalnızca bilinenlere sorulur.
+    }
+    return out;
+  }
+
+  static const _virtualPrefixes = [
+    'docker', 'br-', 'veth', 'virbr', 'vmnet', 'vboxnet', 'tun', 'tap', 'wg', 'tailscale', 'zt',
+    'lxc', 'lxd', 'incus', 'cni', 'flannel', 'podman', 'waydroid', 'utun', 'ppp', 'ipsec', 'nordlynx',
+    'mullvad', 'proton',
+  ];
 
   Future<List<(InternetAddress, int)>> _targets() async {
     final fixed = _fixedTargets;

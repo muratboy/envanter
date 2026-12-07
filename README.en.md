@@ -76,6 +76,12 @@ Data is stored under `~/.local/share/com.envanter.envanter/` (uninstalling leave
 untouched). Live camera scanning and GPS location are Android-only; local network sync works
 directly between Android and Linux devices.
 
+To sync with your phone, join the phone's inventory from the computer (**Sharing → Scan the
+network**). The computer always starts the connection, so no firewall settings are needed. The
+desktop app syncs while it is open (even minimized); unlike the phone, it does not sync in the
+background. Optional: allowing port 47810 (e.g. `sudo ufw allow 47810`) makes changes from the
+phone arrive on the computer right away.
+
 ## Building from source
 
 With the Flutter SDK installed:

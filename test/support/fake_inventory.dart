@@ -174,8 +174,13 @@ class FakeInventory implements SyncTarget {
   @override
   File incomingFile(String rel) => File('${_file(rel).path}.part');
 
+  /// Dosyanın yerine konması bu kadar sürer (yavaş disk): gelen yüklemenin bir işin ortasında sürdüğü
+  /// durum sınansın.
+  Duration adoptDelay = Duration.zero;
+
   @override
   Future<bool> adoptFile(String rel, File temp) async {
+    if (adoptDelay > Duration.zero) await Future<void>.delayed(adoptDelay);
     final expected = missingFiles()[rel];
     if (expected == null || (expected > 0 && temp.lengthSync() != expected)) {
       if (temp.existsSync()) temp.deleteSync();

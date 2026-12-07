@@ -1,10 +1,48 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
 
 import 'discovery.dart';
 import 'wire.dart';
+
+/// Parça parça gelen ya da diskten okunan büyük dosyanın SHA-256 özeti (belleğe almadan).
+class StreamingDigest {
+  final _out = _DigestSink();
+  late final ByteConversionSink _in = sha256.startChunkedConversion(_out);
+
+  void add(List<int> chunk) => _in.add(chunk);
+
+  /// Özetin onaltılık yazımı; bundan sonra [add] çağrılmaz.
+  String close() {
+    _in.close();
+    return _out.value.toString();
+  }
+}
+
+class _DigestSink implements Sink<Digest> {
+  Digest? value;
+
+  @override
+  void add(Digest data) => value = data;
+
+  @override
+  void close() {}
+}
+
+/// Dosyanın SHA-256 özeti, ayrı yalıtımda: 500 MB'lık bir video ana iş parçacığını bekletmesin.
+Future<String> fileDigest(String path) => Isolate.run(() => _digestOfFile(path));
+
+Future<String> _digestOfFile(String path) async {
+  final digest = StreamingDigest();
+  await for (final chunk in File(path).openRead()) {
+    digest.add(chunk);
+  }
+  return digest.close();
+}
 
 /// Yeni bir cihazın katılma isteği.
 class JoinRequest {
@@ -115,6 +153,8 @@ class PeerException implements Exception {
 ///   GET  `/image/{yol}` resim                                (imzalı)
 ///   PUT  `/image/{yol}` eksik resmi yükleme                  (imzalı)
 ///   GET  `/file/{yol}`  ek dosyası, akışla                   (imzalı)
+///   PUT  `/file/{yol}`  eksik ek dosyası, akışla; imza gövdenin özetiyle ([kDigestHeader])
+///   GET  /wants         bizim çekemediğimiz, karşının göndermesi gereken ekler (imzalı)
 class PeerServer {
   PeerServer({
     required this.info,
@@ -127,6 +167,9 @@ class PeerServer {
     this.openFile,
     this.onPeerVersion,
     this.isRemoved,
+    this.wantedFiles,
+    this.acceptFile,
+    this.onRequest,
     this.clock = DateTime.now,
   });
 
@@ -136,6 +179,18 @@ class PeerServer {
   /// Karşıya verilebilecek ek dosyası; yoksa null. Ekler büyük olabilir
   /// (video): belleğe alınmaz, diskten akıtılır; yalnızca isteyen çeker.
   final File? Function(String relativePath)? openFile;
+
+  /// İsteyen cihazın ([kFromHeader]) bize göndermesi gereken ekler (yol → boyut): biz ondan
+  /// çekemiyorsak (güvenlik duvarlı masaüstü) dolu, yoksa boş (ulaşabildiğimizden kendimiz çekeriz).
+  final Map<String, int> Function(String? fromDeviceId)? wantedFiles;
+
+  /// Karşının yüklediği ek dosyası: akış [digest] özetine ve [length] boyuna uymalı. Kabul edildiyse
+  /// true. Gövde belleğe alınmaz.
+  final Future<bool> Function(String relativePath, String? fromDeviceId, String digest, int length,
+      Stream<List<int>> body)? acceptFile;
+
+  /// Her gelen istekte (ne olduğuna bakılmadan): servis sunucuya en son ne zaman istek geldiğini bilsin.
+  final void Function()? onRequest;
 
   /// Ortak kullanımdan çıkarılan cihaz: anahtarı hâlâ elinde olsa da durum
   /// ve resim alışverişi yapılmaz; 403 yanıtıyla çıkarıldığını öğrenir.
@@ -180,6 +235,7 @@ class PeerServer {
 
   Future<void> _handle(HttpRequest request) async {
     final res = request.response;
+    onRequest?.call();
     try {
       final path = request.uri.path;
       final method = request.method;
@@ -188,6 +244,10 @@ class PeerServer {
       }
       if (method == 'POST' && path == '/join') {
         return await _join(request);
+      }
+      // Eksik ek dosyası: 500 MB olabilir, gövde belleğe okunmaz (aşağıdaki _readBody okurdu).
+      if (method == 'PUT' && path.startsWith('/file/')) {
+        return await _receiveFile(request);
       }
 
       final isImage = path.startsWith('/image/');
@@ -226,6 +286,10 @@ class PeerServer {
       if (!ok) return await _unauthorized(res);
       if (isRemoved?.call(request.headers.value(kFromHeader)) ?? false) {
         return await _status(res, HttpStatus.forbidden);
+      }
+
+      if (method == 'GET' && path == '/wants') {
+        return await _json(res, {'files': wantedFiles?.call(request.headers.value(kFromHeader)) ?? const {}});
       }
 
       // Farklı veri sürümüyle durum alışverişi yok (bkz. kDataVersion): ne
@@ -318,6 +382,40 @@ class PeerServer {
 
   /// İmza tutmadı: saatimiz de söylenir. Sebep saat farkıysa karşı taraf isteği bizim saatimize
   /// göre yeniden imzalar ([PeerClient.timeShift]); anahtar yanlışsa bunun bir faydası olmaz.
+  /// `PUT /file/{yol}`: imza gövde yerine gönderenin bildirdiği özetle denetlenir; gövdenin o özete
+  /// gerçekten uyduğuna [acceptFile] yazarken bakar. Reddedilen istekte gövde okunmaz, bağlantı kapanır
+  /// (ağdaki biri imzasız istekle bizi 500 MB okumaya zorlamasın).
+  Future<void> _receiveFile(HttpRequest request) async {
+    final res = request.response;
+    final path = request.uri.path;
+    final digest = request.headers.value(kDigestHeader);
+    final accept = acceptFile;
+    res.persistentConnection = false;
+    if (accept == null) return _status(res, HttpStatus.notFound);
+    if (digest == null) return _status(res, HttpStatus.badRequest);
+    final ok = signer().verify(
+      method: 'PUT',
+      path: path,
+      body: const [],
+      digest: digest,
+      time: request.headers.value(RequestSigner.timeHeader),
+      signature: request.headers.value(RequestSigner.signatureHeader),
+      now: clock(),
+    );
+    if (!ok) return _unauthorized(res);
+    final from = request.headers.value(kFromHeader);
+    if (isRemoved?.call(from) ?? false) return _status(res, HttpStatus.forbidden);
+    final String rel;
+    try {
+      rel = Uri.decodeComponent(path.substring('/file/'.length));
+    } on ArgumentError {
+      return _status(res, HttpStatus.badRequest); // bozuk % dizisi
+    }
+    if (!isSafeFilePath(rel)) return _status(res, HttpStatus.badRequest);
+    final saved = await accept(rel, from, digest, request.contentLength, request);
+    return _status(res, saved ? HttpStatus.noContent : HttpStatus.conflict);
+  }
+
   Future<void> _unauthorized(HttpResponse res) {
     res.headers.set(RequestSigner.nowHeader, '${clock().millisecondsSinceEpoch}');
     return _status(res, HttpStatus.unauthorized);
@@ -424,6 +522,65 @@ class PeerClient {
         for (final m in missing)
           if (m is String && isSafeImagePath(m)) m,
     ];
+  }
+
+  /// Karşının bizden istediği ek dosyaları (yol → boyut): yalnızca bize kendisi ulaşamıyorsa dolu (bkz.
+  /// [PeerServer.wantedFiles]). Bu isteği bilmeyen eski sürüm 404 verir: boş sayılır.
+  Future<Map<String, int>> wants() async {
+    final bytes = await _sendRaw('GET', '/wants', allowNotFound: true);
+    final json = bytes == null || bytes.isEmpty ? null : _tryJson(bytes);
+    final files = json is Map ? json['files'] : null;
+    return {
+      if (files is Map)
+        for (final e in files.entries)
+          if (e.key case final String rel when isSafeFilePath(rel) && e.value is int && (e.value as int) >= 0)
+            rel: e.value as int,
+    };
+  }
+
+  /// Ek dosyasını karşıya akıtır (belleğe almadan). [digest]: dosyanın SHA-256 özeti ([fileDigest]);
+  /// imza onunla atılır, karşı yazarken kendi hesapladığıyla karşılaştırır. Kabul edildiyse true.
+  Future<bool> uploadFile(String relativePath, File file, {required String digest}) async {
+    final path = '/file/${Uri.encodeComponent(relativePath)}';
+    final length = await file.length();
+    // Büyük dosya uzun sürer: süre boyuna göre (yavaş Wi-Fi'da da yetsin diye saniyede 128 KB varsayılır).
+    final timeout = Duration(seconds: 30 + length ~/ (128 * 1024));
+    try {
+      for (var attempt = 0;; attempt++) {
+        if (_closed) throw const PeerException('bağlantı kapalı');
+        final s = signer;
+        if (s == null) throw const PeerException('anahtar yok');
+        final request = await _http.openUrl('PUT', base.replace(path: path)).timeout(timeout);
+        s.headers('PUT', path, const [], clock().add(timeShift), digest: digest).forEach(request.headers.set);
+        request.headers.set(kDigestHeader, digest);
+        request.headers.set(kDataHeader, '$kDataVersion');
+        if (from != null) request.headers.set(kFromHeader, from!);
+        request.contentLength = length;
+        HttpClientResponse response;
+        try {
+          await request.addStream(file.openRead()).timeout(timeout);
+          response = await request.close().timeout(timeout);
+        } on IOException {
+          // Karşı reddedince (imza, çıkarılmış üye, dosya artık eksik değil) gövdeyi okumadan cevap verip
+          // bağlantıyı kapatır; büyük dosyada yazma "bağlantı koptu" diye düşer. Cevap geldiyse o geçerli.
+          response = await request.done.timeout(const Duration(seconds: 5));
+        }
+        // İmza saat yüzünden tutmadıysa bir kez karşının saatine göre (bkz. [_open]).
+        final retry = attempt == 0 && response.statusCode == HttpStatus.unauthorized && _learnClock(response);
+        await response.drain<void>();
+        if (retry) continue;
+        if (response.statusCode == HttpStatus.forbidden) {
+          throw PeerException('HTTP ${response.statusCode}', status: response.statusCode);
+        }
+        return response.statusCode == HttpStatus.noContent;
+      }
+    } on TimeoutException {
+      throw const PeerException('zaman aşımı', timedOut: true);
+    } on SocketException catch (e) {
+      throw PeerException('bağlanamadı: ${e.message}', unreachable: true);
+    } on HttpException catch (e) {
+      throw PeerException('HTTP hatası: ${e.message}');
+    }
   }
 
   Future<Uint8List?> getImage(String relativePath) async {

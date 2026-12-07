@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../core/platform_info.dart';
 import '../../core/theme.dart';
 import '../../state/inventory_store.dart';
 import '../../sync/discovery.dart';
@@ -608,6 +609,13 @@ class _NetworkSection extends StatelessWidget {
             )
           : null,
       children: [
+        // Masaüstü telefonun envanterine katılan taraf olmalı: gelen bağlantıları güvenlik duvarı kesebilir,
+        // eşitlemeyi hep bilgisayar başlatır (telefon bilgisayarın envanterine katılamayabilir).
+        if (isLinuxDesktop)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            child: Text(s.desktopSyncHint, style: theme.textTheme.bodySmall),
+          ),
         if (peers.isEmpty) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
